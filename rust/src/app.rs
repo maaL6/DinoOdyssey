@@ -276,14 +276,14 @@ impl App {
                     self.world.press_shoot();
                 }
 
-                let mut events = Events::default();
+                let mut events = Vec::new();
                 for _ in 0..step.advance(f64::from(get_frame_time())) {
-                    events |= self.world.tick();
+                    events.extend(self.world.tick());
                 }
-                self.play_world_sounds(events);
+                self.play_world_sounds(&events);
 
                 message_seconds -= get_frame_time();
-                if events.key {
+                if events.contains(&Event::Key) {
                     message = self.recover_memory();
                     message_seconds = MESSAGE_SECONDS;
                 }
@@ -367,14 +367,15 @@ impl App {
         clicked
     }
 
-    fn play_world_sounds(&self, events: Events) {
-        let sounds = [
-            (events.jump, &self.assets.jump),
-            (events.shoot, &self.assets.shoot),
-            (events.pickup || events.key, &self.assets.buff),
-            (events.hurt || events.death, &self.assets.lose),
-        ];
-        for (_, sound) in sounds.iter().filter(|(happened, _)| *happened) {
+    fn play_world_sounds(&self, events: &[Event]) {
+        for event in events {
+            let sound = match event {
+                Event::Jump => &self.assets.jump,
+                Event::Shoot => &self.assets.shoot,
+                Event::PowerUp | Event::Key => &self.assets.buff,
+                Event::Hurt | Event::Death => &self.assets.lose,
+                _ => continue,
+            };
             self.audio.effect(sound);
         }
     }
@@ -421,7 +422,7 @@ impl App {
             // The sprites are larger than the areas that hurt.
             let (image, left, top) = match obstacle.kind {
                 ObstacleKind::Poison => (&assets.poison, 15.0, 10.0),
-                ObstacleKind::Robot => (&assets.robot, 10.0, 20.0),
+                _ => (&assets.robot, 10.0, 20.0),
             };
             draw_in(image, Rect::new(obstacle.area.x + behind - left, obstacle.area.y - top, 70.0, 70.0));
         }

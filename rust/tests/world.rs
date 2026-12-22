@@ -16,11 +16,23 @@ fn flat_world() -> World {
 }
 
 fn poison_at(x: f32) -> Obstacle {
-    Obstacle { kind: ObstacleKind::Poison, area: Area::new(x, GROUND_LEVEL_LOW - 35.0, 45.0, 45.0) }
+    Obstacle::new(ObstacleKind::Poison, Area::new(x, GROUND_LEVEL_LOW - 35.0, 45.0, 45.0))
 }
 
 fn robot_at(x: f32) -> Obstacle {
-    Obstacle { kind: ObstacleKind::Robot, area: Area::new(x, GROUND_LEVEL_LOW - 50.0, 50.0, 50.0) }
+    Obstacle::new(ObstacleKind::Robot, Area::new(x, GROUND_LEVEL_LOW - 50.0, 50.0, 50.0))
+}
+
+fn hurts(events: &[Event]) -> bool {
+    events.contains(&Event::Hurt) || events.contains(&Event::Death)
+}
+
+fn jumps(events: &[Event]) -> bool {
+    events.contains(&Event::Jump)
+}
+
+fn takes_key(events: &[Event]) -> bool {
+    events.contains(&Event::Key)
 }
 
 /// Runs without dying, so long sessions can be inspected.
@@ -34,10 +46,7 @@ fn keep_alive(world: &mut World) {
 }
 
 fn safe_for(world: &mut World, ticks: u32) -> bool {
-    (0..ticks).all(|_| {
-        let events = world.tick();
-        !events.hurt && !events.death
-    })
+    (0..ticks).all(|_| !hurts(&world.tick()))
 }
 
 #[test]
@@ -63,18 +72,18 @@ fn speed_changes_apply_to_ground_already_spawned() {
 }
 
 #[test]
-fn speed_rises_to_the_cap() {
+fn speed_keeps_rising_for_five_minutes() {
     let mut world = World::new(1);
-    for _ in 0..MINUTE {
-        world.tick();
-        keep_alive(&mut world);
+    let mut speeds = vec![world.speed];
+    for _ in 0..7 {
+        for _ in 0..MINUTE {
+            world.tick();
+            keep_alive(&mut world);
+        }
+        speeds.push(world.speed);
     }
-    assert!(world.speed > START_SPEED + 1.0 && world.speed < MAX_SPEED, "speed {}", world.speed);
-    for _ in 0..4 * MINUTE {
-        world.tick();
-        keep_alive(&mut world);
-    }
-    assert_eq!(world.speed, MAX_SPEED);
+    assert!(speeds[..6].windows(2).all(|pair| pair[1] > pair[0] + 0.5), "{speeds:?}");
+    assert_eq!(speeds[7], MAX_SPEED);
 }
 
 fn world_falling_off_an_edge(ticks_after_edge: u32) -> World {
@@ -96,7 +105,7 @@ fn world_falling_off_an_edge(ticks_after_edge: u32) -> World {
 fn cannot_jump_in_mid_air() {
     let mut world = world_falling_off_an_edge(COYOTE_TICKS + 2);
     world.press_jump();
-    assert!(!world.tick().jump);
+    assert!(!jumps(&world.tick()));
     assert!(world.velocity_y > 0.0);
 }
 
@@ -104,7 +113,7 @@ fn cannot_jump_in_mid_air() {
 fn can_still_jump_just_after_an_edge() {
     let mut world = world_falling_off_an_edge(COYOTE_TICKS - 2);
     world.press_jump();
-    assert!(world.tick().jump);
+    assert!(jumps(&world.tick()));
     assert!(world.velocity_y < 0.0);
 }
 
@@ -112,10 +121,10 @@ fn can_still_jump_just_after_an_edge() {
 fn cannot_jump_twice() {
     let mut world = flat_world();
     world.press_jump();
-    assert!(world.tick().jump);
+    assert!(jumps(&world.tick()));
     for _ in 0..30 {
         world.press_jump();
-        assert!(!world.tick().jump);
+        assert!(!jumps(&world.tick()));
     }
 }
 
@@ -129,17 +138,14 @@ fn a_jump_pressed_just_before_landing_counts() {
     }
     assert!(!world.on_ground);
     world.press_jump();
-    assert!((0..JUMP_BUFFER_TICKS).any(|_| world.tick().jump));
+    assert!((0..JUMP_BUFFER_TICKS).any(|_| jumps(&world.tick())));
 }
 
 #[test]
 fn falling_into_a_gap_is_fatal() {
     let mut world = world_falling_off_an_edge(1);
-    let mut events = Events::default();
-    for _ in 0..2 * TICKS_PER_SECOND {
-        events |= world.tick();
-    }
-    assert!(world.dead && events.death);
+    let died = (0..2 * TICKS_PER_SECOND).any(|_| world.tick().contains(&Event::Death));
+    assert!(world.dead && died);
 }
 
 #[test]
@@ -202,7 +208,7 @@ fn bullets_stop_at_their_range() {
 fn cannot_shoot_without_ammo() {
     let mut world = flat_world();
     world.press_shoot();
-    assert!(!world.tick().shoot);
+    assert!(!world.tick().contains(&Event::Shoot));
     assert!(world.bullets.is_empty());
     assert_eq!(world.ammo, 0);
 }
@@ -219,29 +225,32 @@ fn power_ups_add_ammo_up_to_the_limit() {
 
 #[test]
 fn every_action_reports_its_event() {
-    let none = Events::default();
-
     let mut world = flat_world();
-    assert_eq!(world.tick(), none);
+    assert_eq!(world.tick(), []);
     world.press_jump();
-    assert_eq!(world.tick(), Events { jump: true, ..none });
+    assert_eq!(world.tick(), [Event::Jump]);
+    while !world.on_ground {
+        assert!(world.velocity_y < 14.0);
+        let events = world.tick();
+        assert_eq!(events.contains(&Event::Land), world.on_ground);
+    }
 
     let mut world = flat_world();
     world.ammo = 1;
     world.press_shoot();
-    assert_eq!(world.tick(), Events { shoot: true, ..none });
+    assert_eq!(world.tick(), [Event::Shoot]);
 
     let mut world = flat_world();
     world.power_ups = vec![world.player];
-    assert_eq!(world.tick(), Events { pickup: true, ..none });
+    assert_eq!(world.tick(), [Event::PowerUp]);
 
     let mut world = flat_world();
     world.keys = vec![world.player];
-    assert_eq!(world.tick(), Events { key: true, ..none });
+    assert_eq!(world.tick(), [Event::Key]);
 
     let mut world = flat_world();
     world.obstacles = vec![poison_at(world.player.x)];
-    assert_eq!(world.tick(), Events { hurt: true, ..none });
+    assert_eq!(world.tick(), [Event::Hurt]);
 }
 
 #[test]
@@ -263,10 +272,10 @@ fn keys_need_a_jump() {
     let mut jumping = running.clone();
     let score = jumping.score();
 
-    assert!((0..40).all(|_| !running.tick().key));
+    assert!((0..40).all(|_| !takes_key(&running.tick())));
 
     jumping.press_jump();
-    assert!((0..40).any(|_| jumping.tick().key));
+    assert!((0..40).any(|_| takes_key(&jumping.tick())));
     assert!(jumping.keys.is_empty());
     assert!(jumping.score() >= score + KEY_POINTS);
 }
@@ -309,7 +318,10 @@ fn count_spawns(seed: u64, ticks: u32) -> Census {
         // Everything passes x=400 exactly once, whatever the current speed.
         let speed = world.speed;
         let crosses = |area: &Area| area.x >= 400.0 && area.x - speed < 400.0;
-        for obstacle in world.obstacles.iter().filter(|o| crosses(&o.area)) {
+        for obstacle in world.obstacles.iter().filter(|o| {
+            let step = speed + o.own_speed;
+            o.area.x >= 400.0 && o.area.x - step < 400.0
+        }) {
             census.arrivals.push(tick);
             if obstacle.kind == ObstacleKind::Robot {
                 census.robots += 1;
@@ -378,10 +390,10 @@ fn jump_is_safe(world: &World) -> bool {
 #[test]
 fn every_level_can_be_dodged() {
     const LOOKAHEAD: u32 = 50;
-    for seed in 1..=40 {
+    for seed in 1..=30 {
         let mut world = World::new(seed);
         let mut tick = 0;
-        while tick < 4 * MINUTE {
+        while tick < 7 * MINUTE {
             if world.on_ground && !safe_for(&mut world.clone(), LOOKAHEAD) {
                 let mut takeoffs = Vec::new();
                 let mut probe = world.clone();
@@ -426,8 +438,8 @@ fn every_key_can_be_taken_safely() {
                     let mut taken = false;
                     let landed = loop {
                         let events = jump.tick();
-                        taken |= events.key;
-                        if events.hurt || events.death {
+                        taken |= takes_key(&events);
+                        if hurts(&events) {
                             break false;
                         }
                         if jump.on_ground {
@@ -473,4 +485,300 @@ fn same_game_speed_on_every_display() {
 #[test]
 fn a_long_hitch_does_not_fast_forward() {
     assert!(FixedStep::default().advance(5.0) <= 15);
+}
+
+// --- jumping higher or lower -------------------------------------------------------------
+
+/// Presses jump, lets go after `held` ticks, and returns the greatest height reached.
+fn jump_height(held: u32) -> f32 {
+    let mut world = flat_world();
+    world.press_jump();
+    let mut top = world.player.y;
+    for tick in 0..80 {
+        if tick == held {
+            world.release_jump();
+        }
+        world.tick();
+        top = top.min(world.player.y);
+    }
+    assert!(world.on_ground);
+    GROUND_LEVEL_LOW - world.player.h - top
+}
+
+#[test]
+fn holding_jump_longer_goes_higher() {
+    let heights = [0, 6, 10, 40].map(jump_height);
+    assert!(heights.windows(2).all(|pair| pair[1] > pair[0] + 15.0), "{heights:?}");
+    assert!(heights[3] > 190.0, "a full jump is as high as before: {heights:?}");
+}
+
+#[test]
+fn releasing_while_falling_changes_nothing() {
+    let mut world = world_falling_off_an_edge(3);
+    let mut same = world.clone();
+    world.release_jump();
+    world.tick();
+    same.tick();
+    assert_eq!(world.velocity_y, same.velocity_y);
+}
+
+fn jump_over(kind: ObstacleKind, width: f32, height: f32, held: u32) -> bool {
+    (0..60).any(|wait| {
+        let mut world = flat_world();
+        let area = Area::new(world.player.right() + 250.0, GROUND_LEVEL_LOW - height, width, height);
+        world.obstacles = vec![Obstacle::new(kind, area)];
+        if !safe_for(&mut world, wait) {
+            return false;
+        }
+        world.press_jump();
+        safe_for(&mut world, held) && {
+            world.release_jump();
+            safe_for(&mut world, 100)
+        }
+    })
+}
+
+#[test]
+fn a_short_tap_clears_a_bottle_but_not_a_plant() {
+    assert!(jump_over(ObstacleKind::Poison, 45.0, 35.0, 1));
+    assert!(!jump_over(ObstacleKind::Plant, PLANT_WIDTH, PLANT_HEIGHT, 1));
+    assert!(jump_over(ObstacleKind::Plant, PLANT_WIDTH, PLANT_HEIGHT, 20));
+}
+
+// --- zones -------------------------------------------------------------------------------
+
+/// The kinds of obstacles that reach the player in each zone of the first lap.
+fn kinds_by_zone() -> [Vec<ObstacleKind>; ZONES] {
+    let mut kinds: [Vec<ObstacleKind>; ZONES] = Default::default();
+    for seed in 1..=10 {
+        let mut world = World::new(seed);
+        for _ in 0..ZONES as u32 * ZONE_TICKS {
+            world.tick();
+            keep_alive(&mut world);
+            for obstacle in world.obstacles.iter().filter(|o| o.area.x < world.player.x) {
+                let seen = &mut kinds[world.zone()];
+                if !seen.contains(&obstacle.kind) {
+                    seen.push(obstacle.kind);
+                }
+            }
+        }
+    }
+    kinds
+}
+
+#[test]
+fn every_zone_brings_its_own_obstacle() {
+    let kinds = kinds_by_zone();
+    let own = [ObstacleKind::Plant, ObstacleKind::Crystal, ObstacleKind::Drone];
+    assert!(own.iter().all(|kind| !kinds[0].contains(kind)), "{:?}", kinds[0]);
+    for (zone, kind) in own.iter().enumerate() {
+        assert!(kinds[zone + 1].contains(kind), "no {kind:?} in zone {}", zone + 1);
+    }
+}
+
+#[test]
+fn zones_follow_one_another_and_start_again() {
+    let mut world = World::new(3);
+    let mut entered = Vec::new();
+    for _ in 0..ZONES as u32 * ZONE_TICKS + 10 {
+        for event in world.tick() {
+            if let Event::ZoneEntered(zone) = event {
+                entered.push(zone);
+            }
+        }
+        keep_alive(&mut world);
+    }
+    assert_eq!(entered, [1, 2, 3, 0]);
+}
+
+#[test]
+fn crystals_land_long_before_they_reach_the_player() {
+    let mut landed = 0;
+    for seed in 1..=5 {
+        let mut world = World::new(seed);
+        for _ in 0..4 * ZONE_TICKS {
+            for event in world.tick() {
+                if let Event::CrystalLanded(area) = event {
+                    landed += 1;
+                    let ticks = (area.x - world.player.right()) / world.speed;
+                    assert!((30.0..60.0).contains(&ticks), "landed {ticks} ticks away");
+                    assert!(area.x < WORLD_WIDTH, "landed out of sight");
+                    let on_ground = world.platforms.iter().any(|p| p.y == area.bottom());
+                    assert!(on_ground, "stopped at {}", area.bottom());
+                }
+            }
+            keep_alive(&mut world);
+        }
+    }
+    assert!(landed > 20, "only {landed} crystals");
+}
+
+#[test]
+fn drones_fly_faster_than_the_ground_moves() {
+    let mut world = flat_world();
+    let mut drone = robot_at(700.0);
+    drone.kind = ObstacleKind::Drone;
+    drone.own_speed = DRONE_SPEED;
+    world.obstacles = vec![drone, poison_at(700.0)];
+    for _ in 0..10 {
+        world.tick();
+    }
+    let lead = world.obstacles[1].area.x - world.obstacles[0].area.x;
+    assert!((lead - 10.0 * DRONE_SPEED).abs() < 0.1, "{lead} px ahead");
+}
+
+#[test]
+fn drones_can_be_shot_but_plants_and_crystals_cannot() {
+    for (kind, shot) in
+        [(ObstacleKind::Drone, true), (ObstacleKind::Plant, false), (ObstacleKind::Crystal, false)]
+    {
+        let mut world = flat_world();
+        world.ammo = 1;
+        let area = Area::new(world.player.x + 150.0, GROUND_LEVEL_LOW - 50.0, 45.0, 50.0);
+        world.obstacles = vec![Obstacle::new(kind, area)];
+        world.press_shoot();
+        let destroyed =
+            (0..15).any(|_| world.tick().iter().any(|event| matches!(event, Event::Destroyed { .. })));
+        assert_eq!(destroyed, shot, "{kind:?}");
+    }
+}
+
+// --- combos ------------------------------------------------------------------------------
+
+/// Shoots `robots` one after the other and returns the points each one gave.
+fn shoot_robots(world: &mut World, robots: u32, pause: u32) -> Vec<u32> {
+    let mut points = Vec::new();
+    for _ in 0..robots {
+        world.ammo = 1;
+        world.obstacles = vec![robot_at(world.player.x + 60.0)];
+        world.press_shoot();
+        for _ in 0..pause {
+            for event in world.tick() {
+                if let Event::Destroyed { points: given, .. } = event {
+                    points.push(given);
+                }
+            }
+        }
+    }
+    points
+}
+
+#[test]
+fn successes_in_a_row_multiply_the_points() {
+    let points = shoot_robots(&mut flat_world(), 7, 30);
+    let expected = [1, 2, 3, 4, 5, 5, 5].map(|combo: u32| combo.min(MAX_COMBO) * ROBOT_POINTS);
+    assert_eq!(points, expected);
+}
+
+#[test]
+fn a_combo_ends_after_a_while_or_with_a_hit() {
+    let mut world = flat_world();
+    assert_eq!(shoot_robots(&mut world, 2, COMBO_TICKS + 5), [ROBOT_POINTS, ROBOT_POINTS]);
+
+    let mut world = flat_world();
+    shoot_robots(&mut world, 2, 10);
+    assert_eq!(world.combo, 2);
+    world.obstacles = vec![poison_at(world.player.x)];
+    world.tick();
+    assert_eq!(world.combo, 0);
+}
+
+/// Jumps over a bottle, leaving `wait` ticks before the jump, and counts the near misses.
+fn near_misses_after(wait: u32) -> Option<u32> {
+    let mut world = flat_world();
+    world.obstacles = vec![poison_at(world.player.right() + 150.0)];
+    if !safe_for(&mut world, wait) {
+        return None;
+    }
+    world.press_jump();
+    safe_for(&mut world, 80).then_some(world.near_misses)
+}
+
+#[test]
+fn dodging_by_very_little_is_rewarded() {
+    let results: Vec<u32> = (0..40).filter_map(near_misses_after).collect();
+    assert_eq!(results.last(), Some(&1), "the latest possible jump: {results:?}");
+    assert!(results.contains(&0), "a comfortable jump: {results:?}");
+}
+
+#[test]
+fn standing_under_a_robot_is_not_a_near_miss() {
+    let mut world = flat_world();
+    let mut robot = robot_at(world.player.right() + 50.0);
+    robot.area.y = world.player.y - robot.area.h - 5.0;
+    world.obstacles = vec![robot];
+    assert!(safe_for(&mut world, 60));
+    assert_eq!(world.near_misses, 0);
+}
+
+#[test]
+fn passing_through_an_obstacle_while_protected_is_not_a_near_miss() {
+    let mut world = flat_world();
+    world.obstacles = vec![poison_at(world.player.x), poison_at(world.player.right() + 60.0)];
+    world.tick();
+    world.press_jump();
+    for _ in 0..60 {
+        world.tick();
+    }
+    assert_eq!(world.near_misses, 0);
+}
+
+// --- keys --------------------------------------------------------------------------------
+
+#[test]
+fn a_memory_key_comes_once_the_run_is_long_enough() {
+    const FROM: u32 = 40 * TICKS_PER_SECOND;
+    for seed in 1..=10 {
+        let mut world = World::with_memory_key(seed, FROM);
+        let mut first_seen = None;
+        for tick in 0..2 * MINUTE {
+            world.tick();
+            keep_alive(&mut world);
+            if first_seen.is_none() && world.keys.iter().any(|key| key.x < WORLD_WIDTH) {
+                first_seen = Some(tick);
+            }
+        }
+        let seen = first_seen.expect("no key at all");
+        assert!(seen >= FROM && seen < FROM + 40 * TICKS_PER_SECOND, "seed {seed}: tick {seen}");
+    }
+}
+
+#[test]
+fn a_missed_memory_key_comes_back_but_a_taken_one_does_not() {
+    let mut world = World::with_memory_key(2, 0);
+    let mut missed = 0;
+    for _ in 0..2 * MINUTE {
+        world.tick();
+        keep_alive(&mut world);
+        missed += world.keys.iter().filter(|key| key.x < 0.0 && key.x >= -world.speed).count();
+    }
+    assert!(missed >= 3, "only {missed} keys offered");
+
+    world.keys = vec![world.player];
+    assert!(takes_key(&world.tick()));
+    for _ in 0..2 * MINUTE {
+        world.tick();
+        keep_alive(&mut world);
+        assert!(world.keys.is_empty());
+    }
+}
+
+/// Needed for the daily level: everybody must get the same one, however they play.
+#[test]
+fn the_level_does_not_depend_on_what_the_player_does() {
+    let mut quiet = World::new(9);
+    let mut busy = World::new(9);
+    for tick in 0..3 * MINUTE {
+        if tick % 70 == 0 {
+            busy.press_jump();
+            busy.press_shoot();
+        }
+        quiet.tick();
+        busy.tick();
+        keep_alive(&mut quiet);
+        keep_alive(&mut busy);
+        assert_eq!(quiet.platforms, busy.platforms);
+        let ahead = |world: &World| world.keys.iter().filter(|key| key.x > 700.0).count();
+        assert_eq!(ahead(&quiet), ahead(&busy));
+    }
 }

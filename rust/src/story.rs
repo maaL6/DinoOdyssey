@@ -1,5 +1,18 @@
 //! Dino's past, one piece per golden key. Edit, add or remove entries freely.
 
+/// Announced when Dino enters each zone, in the order of `World::zone`.
+pub const ZONE_NAMES: [&str; crate::world::ZONES] =
+    ["The Ruined City", "The Greenhouse", "The Frozen Vault", "The Reactor"];
+
+/// Shown over the last picture, once every memory is back.
+pub const ENDING: &[&str] = &[
+    "Past the last reactor, the snow begins.",
+    "Somebody left a lamp burning.",
+    "",
+    "\"You are late, little one,\" she says.",
+    "\"I kept it warm for you.\"",
+];
+
 pub struct Memory {
     pub title: &'static str,
     /// Up to 8 lines of about 45 characters fit on the screen.
