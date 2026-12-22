@@ -2,9 +2,14 @@ mod app;
 mod assets;
 mod audio;
 mod button;
+mod effects;
+mod game;
+mod input;
+mod scene;
 mod storage;
 mod view;
 
+use macroquad::miniquad::conf::Icon;
 use macroquad::prelude::*;
 
 fn window() -> Conf {
@@ -13,20 +18,27 @@ fn window() -> Conf {
         window_width: view::WIDTH as i32,
         window_height: view::HEIGHT as i32,
         high_dpi: true,
+        icon: Some(Icon {
+            small: *include_bytes!("../packaging/icon16.rgba"),
+            medium: *include_bytes!("../packaging/icon32.rgba"),
+            big: *include_bytes!("../packaging/icon64.rgba"),
+        }),
         ..Default::default()
     }
 }
 
 #[macroquad::main(window)]
 async fn main() {
-    clear_background(BLACK);
-    draw_text("Loading...", 20.0, 40.0, 32.0, WHITE);
-    next_frame().await;
-
-    match assets::Assets::load().await {
-        Ok(assets) => app::App::new(assets).run().await,
-        Err(message) => show_error(&message).await,
+    if let Err(message) = start().await {
+        show_error(&message).await;
     }
+}
+
+async fn start() -> Result<(), String> {
+    let assets = assets::Assets::load().await?;
+    let scene = scene::Scene::new()?;
+    app::App::new(assets, scene).run().await;
+    Ok(())
 }
 
 /// Keeps the message on screen until the window is closed.

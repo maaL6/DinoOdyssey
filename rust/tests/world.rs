@@ -739,7 +739,7 @@ fn a_memory_key_comes_once_the_run_is_long_enough() {
             }
         }
         let seen = first_seen.expect("no key at all");
-        assert!(seen >= FROM && seen < FROM + 40 * TICKS_PER_SECOND, "seed {seed}: tick {seen}");
+        assert!((FROM..FROM + 40 * TICKS_PER_SECOND).contains(&seen), "seed {seed}: tick {seen}");
     }
 }
 

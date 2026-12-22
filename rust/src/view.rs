@@ -20,18 +20,24 @@ impl View {
         let (window_width, window_height) = (screen_width(), screen_height());
         let scale = (window_width / WIDTH).min(window_height / HEIGHT);
         clear_background(BLACK);
-        set_camera(&Camera2D {
-            target: vec2(WIDTH / 2.0, HEIGHT / 2.0),
-            zoom: vec2(2.0 * scale / window_width, 2.0 * scale / window_height),
-            ..Default::default()
-        });
         let view = Self {
             scale,
             left: (window_width - WIDTH * scale) / 2.0,
             top: (window_height - HEIGHT * scale) / 2.0,
         };
         view.prepare_letters(font);
+        view.look_at(Vec2::ZERO);
         view
+    }
+
+    /// Moves the picture by a few pixels, and enlarges it just enough to hide its borders.
+    pub fn look_at(&self, offset: Vec2) {
+        let enlarged = self.scale * (1.0 + 2.0 * offset.abs().max_element() / HEIGHT);
+        set_camera(&Camera2D {
+            target: vec2(WIDTH / 2.0, HEIGHT / 2.0) + offset,
+            zoom: vec2(2.0 * enlarged / screen_width(), 2.0 * enlarged / screen_height()),
+            ..Default::default()
+        });
     }
 
     /// New letters can replace the texture holding all of them, which makes the text already
@@ -56,8 +62,12 @@ impl View {
     }
 
     pub fn mouse(&self) -> Vec2 {
-        let (x, y) = mouse_position();
-        vec2((x - self.left) / self.scale, (y - self.top) / self.scale)
+        self.window_to_view(mouse_position().into())
+    }
+
+    /// Converts a position in the window to the 800x500 coordinates.
+    pub fn window_to_view(&self, position: Vec2) -> Vec2 {
+        (position - vec2(self.left, self.top)) / self.scale
     }
 
     /// Draws text whose top left corner is at (x, y).
@@ -88,10 +98,14 @@ impl View {
 
 /// Draws one frame of a sheet whose frames stand side by side.
 pub fn draw_frame(sheet: &Texture2D, index: usize, count: usize, area: Rect) {
+    draw_frame_tinted(sheet, index, count, area, WHITE);
+}
+
+pub fn draw_frame_tinted(sheet: &Texture2D, index: usize, count: usize, area: Rect, tint: Color) {
     let width = sheet.width() / count as f32;
     let source = Some(Rect::new(width * index as f32, 0.0, width, sheet.height()));
     let params = DrawTextureParams { source, dest_size: Some(area.size()), ..Default::default() };
-    draw_texture_ex(sheet, area.x, area.y, WHITE, params);
+    draw_texture_ex(sheet, area.x, area.y, tint, params);
 }
 
 pub fn draw_in(texture: &Texture2D, area: Rect) {

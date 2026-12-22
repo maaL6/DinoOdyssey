@@ -27,9 +27,13 @@ impl Button {
         Self { hover_first: true, ..self }
     }
 
+    pub fn is_hovered(&self, view: &View) -> bool {
+        self.hit.offset(vec2(self.x, self.y)).contains(view.mouse())
+    }
+
     /// Draws the button and tells whether it was clicked during this frame.
     pub fn show(&self, view: &View, image: &Texture2D) -> bool {
-        let hovered = self.hit.offset(vec2(self.x, self.y)).contains(view.mouse());
+        let hovered = self.is_hovered(view);
         let sprite = usize::from(hovered != self.hover_first);
         let area = Rect::new(self.x, self.y, image.width() / 2.0, image.height());
         draw_frame(image, sprite, 2, area);

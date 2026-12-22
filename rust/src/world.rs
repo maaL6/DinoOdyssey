@@ -430,7 +430,7 @@ impl World {
         if self.combo_ticks == 0 {
             self.combo = 0;
         }
-        if self.ticks % ZONE_TICKS == 0 {
+        if self.ticks.is_multiple_of(ZONE_TICKS) {
             events.push(Event::ZoneEntered(self.zone()));
         }
 

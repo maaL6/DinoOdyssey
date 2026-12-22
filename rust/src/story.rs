@@ -8,7 +8,6 @@ pub const ZONE_NAMES: [&str; crate::world::ZONES] =
 pub const ENDING: &[&str] = &[
     "Past the last reactor, the snow begins.",
     "Somebody left a lamp burning.",
-    "",
     "\"You are late, little one,\" she says.",
     "\"I kept it warm for you.\"",
 ];
