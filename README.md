@@ -15,6 +15,7 @@ https://www.youtube.com/watch?v=RNzA3VogItw
 ### Key Features
 - **Endless Gameplay**: Continuous running with procedurally generated platforms and obstacles.
 - **Power-Ups**: Collectible "Buffs" enable shooting to destroy obstacles.
+- **Story**: Golden keys float above the road. Each one brings back a lost memory of Dino, and the menu button in the main menu shows the memories recovered so far.
 - **Dual Ground Levels**: Platforms switch between two heights for varied navigation.
 - **Progressive Difficulty**: The game speeds up during the first two minutes, and harder groups of obstacles join in.
 - **Parallax Scrolling**: Multi-layered backgrounds for a depth effect.
@@ -29,14 +30,16 @@ https://www.youtube.com/watch?v=RNzA3VogItw
   - Poison bottles and robots cost one heart on collision, followed by a short moment of invincibility.
   - Robots can be shot, poison can only be jumped. Robots flying high pass over a player who stays on the ground.
   - Falling off platforms results in game over.
-- **Scoring**: Points accumulate with the distance, and each robot destroyed adds 50; high scores are saved to `high_score.txt`.
+- **Scoring**: Points accumulate with the distance, each robot destroyed adds 50 and each key 100; high scores are saved to `high_score.txt`.
 - **Health**: Player starts with 3 hearts; depletion ends the game.
 - **Power-Ups**: Collecting buffs grants bullets to clear obstacles.
+- **Keys**: Taken with a jump. The recovered memories are saved to `memories.txt`; delete the file to start the story again.
 
 ## Code Structure
 - **Rules** (`src/World`): Everything that decides what happens in the game: movement, jumping, collisions, score, difficulty and level generation. It does not use SDL, and it always runs at 60 ticks per second, so the game plays the same on every display. Tested by `tests/world_test.cpp`.
-- **Screens** (`src/App`): The window, and one function per screen (menu, help, skin selector, game, game over). Each one returns the screen to show next.
+- **Screens** (`src/App`): The window, and one function per screen (menu, help, skin selector, memories, game, game over). Each one returns the screen to show next.
 - **Resources** (`src/Assets`, `src/LTexture`): Load the images, sounds and font, and free them.
+- **Story** (`src/Story.cpp`): The text of the memories. Edit, add or remove entries there (up to 7 lines each); nothing else needs to change.
 - **Helpers** (`src/Button`, `src/Game_Utils`, `src/Game_Base`): Clickable buttons, high score file, shared constants.
 
 - **Assets**:

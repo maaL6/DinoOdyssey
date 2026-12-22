@@ -36,7 +36,8 @@ bool Assets::Load(SDL_Renderer* renderer)
 	sound(buff, "sound/buff_sound.mp3");
 
 	font = TTF_OpenFont(GamePath("font/pixel_font.ttf").c_str(), 28);
-	check(font != nullptr, "font/pixel_font.ttf", TTF_ERROR);
+	smallFont = TTF_OpenFont(GamePath("font/pixel_font.ttf").c_str(), 20);
+	check(font != nullptr && smallFont != nullptr, "font/pixel_font.ttf", TTF_ERROR);
 
 	image(menu, "images/menu/bgg.png");
 	image(menuShade, "images/menu/trans.png");
@@ -72,6 +73,7 @@ bool Assets::Load(SDL_Renderer* renderer)
 	image(poison, "images/elements/poison.png");
 	image(robot, "images/elements/robot.png");
 	image(powerUp, "images/elements/buff.png");
+	image(key, "images/elements/key.png");
 	image(heart, "images/elements/heart.png");
 	image(gameOver, "images/elements/endgame.png");
 
@@ -92,4 +94,5 @@ Assets::~Assets()
 	Mix_FreeMusic(menuMusic);
 	for (Mix_Chunk* chunk : {click, jump, lose, shoot, buff}) Mix_FreeChunk(chunk);
 	if (font != nullptr) TTF_CloseFont(font);
+	if (smallFont != nullptr) TTF_CloseFont(smallFont);
 }

@@ -2,5 +2,6 @@ build/
 bin/
 obj/
 high_score.txt
+memories.txt
 .DS_Store
 x86_64-w64-mingw32/

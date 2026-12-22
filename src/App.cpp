@@ -9,7 +9,11 @@
 namespace {
 
 const SDL_Color TEXT_COLOR = {255, 255, 255, 150};
+const SDL_Color STORY_COLOR = {190, 255, 240, 255};
+const SDL_Color KEY_COLOR = {255, 235, 130, 255};
 const char* const HIGH_SCORE_FILE = "high_score.txt";
+const char* const MEMORIES_FILE = "memories.txt";
+const double MESSAGE_SECONDS = 2.5;
 
 const float PLAYER_SPRITE_SIZE = 100;
 const float OBSTACLE_SPRITE_SIZE = 70;
@@ -76,6 +80,7 @@ bool App::Init()
 	if (!assets->Load(renderer)) return false;
 
 	SetVolumeSlider(volumeSliderX);
+	memories = std::max(0, std::min(LoadNumber(GamePath(MEMORIES_FILE)), static_cast<int>(STORY.size())));
 	return true;
 }
 
@@ -102,6 +107,7 @@ void App::Run()
 		case Screen::Menu: screen = RunMenu(); break;
 		case Screen::Help: screen = RunHelp(); break;
 		case Screen::SkinSelector: screen = RunSkinSelector(); break;
+		case Screen::Memories: screen = RunMemories(); break;
 		case Screen::Playing: screen = RunGame(); break;
 		case Screen::GameOver: screen = RunGameOver(); break;
 		case Screen::Quit: break;
@@ -134,6 +140,7 @@ Screen App::RunMenu()
 			if (Clicked(playButton, e)) return Screen::Playing;
 			if (Clicked(helpButton, e)) return Screen::Help;
 			if (Clicked(settingButton, e)) return Screen::SkinSelector;
+			if (Clicked(memoriesButton, e)) return Screen::Memories;
 			if (Clicked(soundButton, e))
 				SetVolumeSlider(volume > 0 ? SLIDER_START_X : SLIDER_UNMUTE_X);
 
@@ -157,6 +164,7 @@ Screen App::RunMenu()
 		soundButton.Render(renderer, volume > 0 ? assets->soundOnButton : assets->soundOffButton);
 		closeButton.Render(renderer, assets->closeButton);
 		settingButton.Render(renderer, assets->settingButton);
+		memoriesButton.Render(renderer, assets->menuButton);
 		playButton.Render(renderer, assets->playButton);
 		helpButton.Render(renderer, assets->helpButton);
 
@@ -222,12 +230,51 @@ Screen App::RunSkinSelector()
 	}
 }
 
+Screen App::RunMemories()
+{
+	const int pages = static_cast<int>(STORY.size());
+	int page = std::max(memories - 1, 0);  // open on the latest one
+
+	while (true)
+	{
+		SDL_Event e;
+		while (SDL_PollEvent(&e) != 0)
+		{
+			if (e.type == SDL_QUIT) return Screen::Quit;
+			if (Clicked(leaveButton, e)) return Screen::Menu;
+			if (Clicked(nextPageButton, e)) page = std::min(page + 1, pages - 1);
+			if (Clicked(backPageButton, e)) page = std::max(page - 1, 0);
+		}
+
+		bool recovered = page < memories;
+		const Memory lost = {"? ? ?", {"This memory is still missing.", "", "Jump for the golden keys", "to bring it back."}};
+		const Memory& memory = recovered ? STORY[page] : lost;
+
+		SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+		SDL_RenderClear(renderer);
+		SDL_FRect icon = {350, 20, 100, 100};
+		assets->key.RenderTo(icon, renderer);
+		DrawCentered(assets->memoryTitle, memory.title, assets->font, recovered ? KEY_COLOR : TEXT_COLOR, 130);
+		for (size_t i = 0; i < memory.lines.size() && i < MAX_MEMORY_LINES; ++i)
+			if (!memory.lines[i].empty())
+				DrawCentered(assets->memoryLines[i], memory.lines[i], assets->smallFont, STORY_COLOR, 190.0f + 32 * i);
+		DrawCentered(assets->memoryPage, std::to_string(page + 1) + " / " + std::to_string(pages), assets->smallFont, TEXT_COLOR, 460);
+
+		nextPageButton.Render(renderer, assets->continueButton);
+		backPageButton.Render(renderer, assets->backPageButton);
+		leaveButton.Render(renderer, assets->closeButton);
+		Present();
+	}
+}
+
 Screen App::RunGame()
 {
 	world.Reset(std::random_device{}() ^ static_cast<unsigned>(SDL_GetPerformanceCounter()));
-	highScore = GetHighScoreFromFile(GamePath(HIGH_SCORE_FILE));
+	highScore = LoadNumber(GamePath(HIGH_SCORE_FILE));
 	currentMusic = nullptr;  // restart the song on every run
 	PlayMusic(assets->gameMusic);
+	newMemories = 0;
+	messageSeconds = 0;
 
 	FixedStep step;
 	bool paused = false;
@@ -272,6 +319,8 @@ Screen App::RunGame()
 			unsigned events = 0;
 			for (int ticks = step.Advance(elapsed); ticks > 0; --ticks) events |= world.Tick();
 			PlayWorldSounds(events);
+			messageSeconds -= elapsed;
+			if (events & EVENT_KEY) RecoverMemory();
 			if (world.dead)
 			{
 				SaveHighScore();
@@ -283,6 +332,7 @@ Screen App::RunGame()
 
 		DrawWorld(step.Alpha());
 		DrawHud();
+		if (messageSeconds > 0) DrawCentered(assets->messageText, message, assets->smallFont, KEY_COLOR, 75);
 		pauseButton.Render(renderer, paused ? assets->continueButton : assets->pauseButton);
 		if (paused) pausedMenuButton.Render(renderer, assets->menuButton);
 		Present();
@@ -307,13 +357,31 @@ Screen App::RunGameOver()
 		againButton.Render(renderer, assets->againButton);
 		quitButton.Render(renderer, assets->quitButton);
 		gameOverMenuButton.Render(renderer, assets->menuButton);
+		if (newMemories > 0)
+			DrawCentered(assets->messageText, "New memories: " + std::to_string(newMemories) + ". Read them from the menu.", assets->smallFont, KEY_COLOR, 440);
 		Present();
 	}
 }
 
 void App::SaveHighScore()
 {
-	UpdateHighScore(GamePath(HIGH_SCORE_FILE), world.Score(), highScore);
+	if (world.Score() > highScore) SaveNumber(GamePath(HIGH_SCORE_FILE), world.Score());
+}
+
+// Saved at once, so that a memory is kept however the run ends.
+void App::RecoverMemory()
+{
+	const int total = static_cast<int>(STORY.size());
+	messageSeconds = MESSAGE_SECONDS;
+	if (memories == total)
+	{
+		message = "+" + std::to_string(KEY_POINTS);
+		return;
+	}
+	++memories;
+	++newMemories;
+	SaveNumber(GamePath(MEMORIES_FILE), memories);
+	message = "Memory " + std::to_string(memories) + "/" + std::to_string(total) + " recovered: " + STORY[memories - 1].title;
 }
 
 void App::PlayMusic(Mix_Music* music)
@@ -332,7 +400,7 @@ void App::PlayWorldSounds(unsigned events)
 {
 	if (events & EVENT_JUMP) PlaySound(assets->jump);
 	if (events & EVENT_SHOOT) PlaySound(assets->shoot);
-	if (events & EVENT_PICKUP) PlaySound(assets->buff);
+	if (events & (EVENT_PICKUP | EVENT_KEY)) PlaySound(assets->buff);
 	if (events & (EVENT_HURT | EVENT_DEATH)) PlaySound(assets->lose);
 }
 
@@ -384,6 +452,9 @@ void App::DrawWorld(float alpha)
 	for (const Box& powerUp : world.powerUps)
 		assets->powerUp.RenderTo({powerUp.x + behind, powerUp.y, powerUp.w, powerUp.h}, renderer);
 
+	for (const Box& key : world.keys)
+		assets->key.RenderTo({key.x + behind - 10, key.y - 10, key.w + 20, key.h + 20}, renderer);
+
 	int skin = std::max(selectedSkin, 1) - 1;
 	for (const Bullet& bullet : world.bullets)
 		assets->bullet[skin].Render(bullet.box.x - (1 - alpha) * BULLET_SPEED, bullet.box.y, renderer);
@@ -414,12 +485,22 @@ void App::DrawHud()
 	assets->ammoText.LoadFromRenderedText(std::to_string(world.ammo), assets->font, TEXT_COLOR, renderer);
 	assets->ammoText.Render(BULLET_COUNT_POSX, HUD_TEXT_POSY, renderer);
 
+	assets->key.RenderTo({KEY_ICON_POSX, KEY_ICON_POSY, KEY_ICON_SIZE, KEY_ICON_SIZE}, renderer);
+	assets->keyText.LoadFromRenderedText(std::to_string(memories) + "/" + std::to_string(STORY.size()), assets->font, TEXT_COLOR, renderer);
+	assets->keyText.Render(BULLET_COUNT_POSX, KEY_COUNT_POSY, renderer);
+
 	assets->highScoreText.LoadFromRenderedText("/" + std::to_string(highScore), assets->font, TEXT_COLOR, renderer);
 	assets->scoreText.LoadFromRenderedText(std::to_string(world.Score()), assets->font, TEXT_COLOR, renderer);
 	int highScoreX = HIGH_SCORE_RIGHT - assets->highScoreText.GetWidth();
 	int scoreX = highScoreX - SCORE_SPACING - assets->scoreText.GetWidth();
 	assets->highScoreText.Render(static_cast<float>(highScoreX), HUD_TEXT_POSY, renderer);
 	assets->scoreText.Render(static_cast<float>(scoreX), HUD_TEXT_POSY, renderer);
+}
+
+void App::DrawCentered(LTexture& texture, const std::string& text, TTF_Font* font, SDL_Color color, float y)
+{
+	texture.LoadFromRenderedText(text, font, color, renderer);
+	texture.Render(static_cast<float>((SCREEN_WIDTH - texture.GetWidth()) / 2), y, renderer);
 }
 
 void App::Present()

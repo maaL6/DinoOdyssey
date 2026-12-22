@@ -2,7 +2,6 @@
 
 #include <SDL2/SDL.h>
 #include <cstdio>
-#include <exception>
 
 static bool FileExists(const std::string& path) {
     FILE* file = fopen(path.c_str(), "rb");
@@ -31,30 +30,20 @@ std::string GamePath(const std::string& relativePath) {
     return folder + relativePath;
 }
 
-int GetHighScoreFromFile(const std::string& path) {
+int LoadNumber(const std::string& path) {
     FILE* file = fopen(path.c_str(), "r");
-    int highscore = 0;
-
+    int number = 0;
     if (file) {
-        char buffer[16] = {0};
-        if (fgets(buffer, sizeof(buffer), file) != nullptr) {
-            try {
-                highscore = std::stoi(std::string(buffer));
-            } catch (const std::exception&) {
-                highscore = 0;
-            }
-        }
+        if (fscanf(file, "%d", &number) != 1) number = 0;
         fclose(file);
     }
-    return highscore;
+    return number;
 }
 
-void UpdateHighScore(const std::string& path, int score, int old_high_score) {
-    if (score > old_high_score) {
-        FILE* file = fopen(path.c_str(), "w");
-        if (file) {
-            fprintf(file, "%d", score);
-            fclose(file);
-        }
+void SaveNumber(const std::string& path, int number) {
+    FILE* file = fopen(path.c_str(), "w");
+    if (file) {
+        fprintf(file, "%d", number);
+        fclose(file);
     }
 }

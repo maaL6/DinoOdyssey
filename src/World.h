@@ -35,6 +35,7 @@ const float BULLET_RANGE = 200;
 
 const int TICKS_PER_POINT = 7;    // at START_SPEED; faster running scores faster
 const int ROBOT_POINTS = 50;
+const int KEY_POINTS = 100;
 
 struct Box {
     float x, y, w, h;
@@ -68,6 +69,7 @@ enum WorldEvent : unsigned {
     EVENT_PICKUP = 4,
     EVENT_HURT = 8,
     EVENT_DEATH = 16,
+    EVENT_KEY = 32,
 };
 
 class World {
@@ -87,6 +89,7 @@ public:
     std::vector<Platform> platforms;
     std::vector<Obstacle> obstacles;
     std::vector<Box> powerUps;
+    std::vector<Box> keys;  // story keys, only reachable with a jump
     std::vector<Bullet> bullets;
 
     Box player;
@@ -109,6 +112,7 @@ private:
     void HitRobots();
     void HitObstacles(unsigned& events);
     void CollectPowerUps(unsigned& events);
+    void CollectKeys(unsigned& events);
     void SpawnPlatform();
     void FillPlatform(const Platform& platform);
     float PlacePattern(float x, float ground);

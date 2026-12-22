@@ -27,6 +27,7 @@ static World FlatWorld() {
     world.platforms = {{0, GROUND_LEVEL_LOW, 1e6f}};
     world.obstacles.clear();
     world.powerUps.clear();
+    world.keys.clear();
     world.Tick();
     return world;
 }
@@ -238,7 +239,30 @@ static void PowerUpsAreSafeToCollect() {
     CHECK(seen > 0 && blocked == 0 && overGap == 0, "%d seen, %d inside an obstacle, %d over a gap", seen, blocked, overGap);
 }
 
-struct Census { int robots = 0, poisons = 0, powerUps = 0; std::vector<int> arrivals; };
+static void KeysNeedAJump() {
+    World world = FlatWorld();
+    world.keys = {{world.player.x + 100, GROUND_LEVEL_LOW - 200, 50, 50}};
+    World jumping = world;
+    unsigned events = 0;
+    for (int i = 0; i < 40; ++i) events |= world.Tick();
+    CHECK(!(events & EVENT_KEY) && world.keys.size() == 1, "collected while running");
+
+    int score = jumping.Score();
+    jumping.PressJump();
+    for (int i = 0; i < 40; ++i) events |= jumping.Tick();
+    CHECK(events & EVENT_KEY, "not collected by jumping");
+    CHECK(jumping.keys.empty(), "%zu keys left", jumping.keys.size());
+    CHECK(jumping.Score() >= score + KEY_POINTS, "score %d", jumping.Score());
+}
+
+static void KeysStartAfreshOnReset() {
+    World world = FlatWorld();
+    world.keys = {{500, 200, 50, 50}};
+    world.Reset(2);
+    CHECK(world.keys.empty(), "%zu keys", world.keys.size());
+}
+
+struct Census { int robots = 0, poisons = 0, powerUps = 0, keys = 0; std::vector<int> arrivals; };
 
 static Census CountSpawns(unsigned seed, int ticks) {
     Census census;
@@ -253,6 +277,7 @@ static Census CountSpawns(unsigned seed, int ticks) {
             census.arrivals.push_back(i);
         }
         for (const Box& p : world.powerUps) if (crosses(p)) ++census.powerUps;
+        for (const Box& k : world.keys) if (crosses(k)) ++census.keys;
         world.Tick();
         KeepAlive(world);
         world.player.y = -1000;  // out of reach, so nothing is collected or hit
@@ -269,6 +294,13 @@ static void AmmoIsScarcerThanRobots() {
         ammo += census.powerUps * AMMO_PER_POWERUP;
     }
     CHECK(ammo < robots && ammo * 3 > robots, "%d ammo for %d robots", ammo, robots);
+}
+
+static void KeysAreRareButRegular() {
+    int keys = 0;
+    for (unsigned seed = 1; seed <= 20; ++seed) keys += CountSpawns(seed, 3 * MINUTE).keys;
+    double seconds = 20 * 180.0 / std::max(keys, 1);
+    CHECK(seconds > 18 && seconds < 40, "one key every %.0f s", seconds);
 }
 
 static void ObstaclesComeOften() {
@@ -331,6 +363,41 @@ static void EveryLevelCanBeDodged() {
     CHECK(tightest >= 8, "tightest jump window is %d ticks", tightest);
 }
 
+// Whenever a key comes near a player running on the ground, some jump must take it safely.
+static void EveryKeyCanBeTakenSafely() {
+    int offered = 0, unreachable = 0;
+    for (unsigned seed = 1; seed <= 60; ++seed) {
+        World world(seed);
+        for (int tick = 0; tick < 3 * MINUTE; ++tick) {
+            // The previous obstacle has just gone by: from here, look for a takeoff.
+            bool approaching = !world.keys.empty() && world.onGround && world.keys[0].x > world.player.Right() &&
+                               world.keys[0].x - world.player.Right() < 30 * world.speed;
+            if (approaching) {
+                ++offered;
+                bool reachable = false;
+                World probe = world;
+                for (int wait = 0; wait < 50 && !reachable; ++wait) {
+                    World jump = probe;
+                    jump.PressJump();
+                    bool safe = true, taken = false;
+                    do {
+                        unsigned events = jump.Tick();
+                        if (events & (EVENT_HURT | EVENT_DEATH)) safe = false;
+                        if (events & EVENT_KEY) taken = true;
+                    } while (safe && !jump.onGround);
+                    reachable = safe && taken && SafeFor(jump, 10);
+                    if (!SafeFor(probe, 1)) break;
+                }
+                if (!reachable) ++unreachable;
+                world.keys.clear();
+            }
+            world.Tick();
+            KeepAlive(world);
+        }
+    }
+    CHECK(offered >= 200 && unreachable == 0, "%d of %d keys unreachable", unreachable, offered);
+}
+
 static void SameGameSpeedOnEveryDisplay() {
     for (int hertz : {30, 60, 75, 144, 240}) {
         FixedStep step;
@@ -368,10 +435,14 @@ int main(int argc, char** argv) {
     RUN(BulletsStopAtTheirRange);
     RUN(ScoreGrowsWithDistance);
     RUN(PowerUpsAreSafeToCollect);
+    RUN(KeysNeedAJump);
+    RUN(KeysStartAfreshOnReset);
+    RUN(KeysAreRareButRegular);
     RUN(AmmoIsScarcerThanRobots);
     RUN(ObstaclesComeOften);
     RUN(ObstacleRhythmIsNotMonotonous);
     RUN(EveryLevelCanBeDodged);
+    RUN(EveryKeyCanBeTakenSafely);
     RUN(SameGameSpeedOnEveryDisplay);
     RUN(ALongHitchDoesNotFastForward);
     std::printf("%s\n", failures ? "TESTS FAILED" : "All tests passed");

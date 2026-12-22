@@ -19,12 +19,15 @@ const int CLEAR_AFTER_LANDING = 60;
 const int CLEAR_BEFORE_EDGE = 80;
 const int SPACING_EASY = 95, SPACING_HARD = 72, SPACING_SPREAD = 50;
 const int HIGH_ROBOT_TO_POISON = 36;
+const int SPACING_WITH_KEY = 96;  // room to jump for a key, land, and jump again
 
 const float POWERUP_PROBABILITY = 0.5f;
+const float KEY_PROBABILITY = 0.4f;
 
 const float POISON_SIZE = 45, POISON_HEIGHT = 35, POISON_STEP = 50;
 const float ROBOT_SIZE = 50, ROBOT_PAIR_STEP = 60;
 const float POWERUP_SIZE = 50, POWERUP_HEIGHT = 36;
+const float KEY_SIZE = 50, KEY_HEIGHT = 200;  // level with the top of a jump, so it cannot be overshot
 const float BULLET_SIZE = 50;
 
 const double MAX_FRAME_SECONDS = 0.25;
@@ -46,6 +49,7 @@ void World::Reset(unsigned seed) {
     platforms = {{0, GROUND_LEVEL_LOW, FIRST_PLATFORM_LENGTH}};
     obstacles.clear();
     powerUps.clear();
+    keys.clear();
     bullets.clear();
 
     player = {158, GROUND_LEVEL_LOW - 50, 35, 50};
@@ -92,6 +96,7 @@ unsigned World::Tick() {
     HitRobots();
     HitObstacles(events);
     CollectPowerUps(events);
+    CollectKeys(events);
 
     if (player.y > WORLD_HEIGHT) hearts = 0;
     if (hearts <= 0) {
@@ -110,6 +115,7 @@ void World::Scroll() {
     for (Platform& platform : platforms) platform.x -= speed;
     for (Obstacle& obstacle : obstacles) obstacle.box.x -= speed;
     for (Box& powerUp : powerUps) powerUp.x -= speed;
+    for (Box& key : keys) key.x -= speed;
     for (Bullet& bullet : bullets) {
         bullet.box.x += BULLET_SPEED;
         bullet.travelled += BULLET_SPEED;
@@ -118,6 +124,7 @@ void World::Scroll() {
     EraseIf(platforms, [](const Platform& p) { return p.Right() < 0; });
     EraseIf(obstacles, [](const Obstacle& o) { return o.box.Right() < 0; });
     EraseIf(powerUps, [](const Box& p) { return p.Right() < 0; });
+    EraseIf(keys, [](const Box& k) { return k.Right() < 0; });
     EraseIf(bullets, [](const Bullet& b) { return b.travelled > BULLET_RANGE; });
 
     while (platforms.back().Right() < WORLD_WIDTH + SPAWN_AHEAD) SpawnPlatform();
@@ -188,6 +195,15 @@ void World::CollectPowerUps(unsigned& events) {
     });
 }
 
+void World::CollectKeys(unsigned& events) {
+    EraseIf(keys, [&](const Box& key) {
+        if (!Overlaps(player, key)) return false;
+        points += KEY_POINTS;
+        events |= EVENT_KEY;
+        return true;
+    });
+}
+
 void World::SpawnPlatform() {
     const Platform last = platforms.back();
     bool goingUp = last.y == GROUND_LEVEL_LOW;
@@ -205,19 +221,27 @@ void World::FillPlatform(const Platform& platform) {
     int minSpacing = static_cast<int>(SPACING_EASY + (SPACING_HARD - SPACING_EASY) * Difficulty());
     float end = platform.Right() - CLEAR_BEFORE_EDGE * speed;
     float x = platform.x + CLEAR_AFTER_LANDING * speed;
-    std::vector<float> freeSpots;
+    std::vector<float> freeSpots, keySpots;
 
     while (x < end) {
         x = PlacePattern(x, platform.y);
-        float spacing = RandomInt(minSpacing, minSpacing + SPACING_SPREAD) * speed;
-        freeSpots.push_back(x + spacing / 2 - POWERUP_SIZE / 2);
-        x += spacing;
+        int spacing = RandomInt(minSpacing, minSpacing + SPACING_SPREAD);
+        float middle = x + spacing * speed / 2;
+        x += spacing * speed;
+        freeSpots.push_back(middle - POWERUP_SIZE / 2);
+        // Never after the last obstacle: the jump for the key could end in the gap.
+        if (spacing >= SPACING_WITH_KEY && x < end) keySpots.push_back(middle - KEY_SIZE / 2);
     }
 
     if (Chance(POWERUP_PROBABILITY)) {
         float spot = freeSpots[RandomInt(0, static_cast<int>(freeSpots.size()) - 1)];
         spot = std::min(spot, platform.Right() - POWERUP_SIZE);
         powerUps.push_back({spot, platform.y - POWERUP_HEIGHT, POWERUP_SIZE, POWERUP_SIZE});
+    }
+
+    if (!keySpots.empty() && Chance(KEY_PROBABILITY)) {
+        float spot = keySpots[RandomInt(0, static_cast<int>(keySpots.size()) - 1)];
+        keys.push_back({spot, platform.y - KEY_HEIGHT, KEY_SIZE, KEY_SIZE});
     }
 }
 

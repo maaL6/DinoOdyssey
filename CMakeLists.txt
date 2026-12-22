@@ -45,6 +45,7 @@ add_executable(DinoOdyssey
   src/Game_Base.cpp
   src/Game_Utils.cpp
   src/LTexture.cpp
+  src/Story.cpp
   src/World.cpp)
 
 target_link_libraries(DinoOdyssey PRIVATE ${SDL_LIBRARIES})

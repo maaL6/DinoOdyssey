@@ -55,6 +55,8 @@
 		<Unit filename="Game_Utils.h" />
 		<Unit filename="LTexture.cpp" />
 		<Unit filename="LTexture.h" />
+		<Unit filename="Story.cpp" />
+		<Unit filename="Story.h" />
 		<Unit filename="World.cpp" />
 		<Unit filename="World.h" />
 		<Unit filename="main.cpp" />
