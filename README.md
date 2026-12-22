@@ -3,7 +3,7 @@
 This is my first game project, developed using SDL2 and C++. It is an endless runner game based on the Google Chrome Dinosaur game, enhanced with additional features and mechanics to expand the gameplay experience.
 
 ## Overview
-The game involves a player character running continuously across platforms, avoiding obstacles, and collecting power-ups. The objective is to achieve the highest score possible while the difficulty increases over time (currently the difficulty is fixed). It incorporates elements such as multiple ground levels, shooting mechanics, and customizable skins.
+The game involves a player character running continuously across platforms, avoiding obstacles, and collecting power-ups. The objective is to achieve the highest score possible while the difficulty increases over time. It incorporates elements such as multiple ground levels, shooting mechanics, and customizable skins.
 https://www.youtube.com/watch?v=RNzA3VogItw
 
 [![DINO_ODYSSEY](https://img.youtube.com/vi/RNzA3VogItw/0.jpg)](https://www.youtube.com/watch?v=RNzA3VogItw)
@@ -16,44 +16,59 @@ https://www.youtube.com/watch?v=RNzA3VogItw
 - **Endless Gameplay**: Continuous running with procedurally generated platforms and obstacles.
 - **Power-Ups**: Collectible "Buffs" enable shooting to destroy obstacles.
 - **Dual Ground Levels**: Platforms switch between two heights for varied navigation.
-- **Progressive Difficulty**: Obstacle speed increases as the game progresses.
+- **Progressive Difficulty**: The game speeds up during the first two minutes, and harder groups of obstacles join in.
 - **Parallax Scrolling**: Multi-layered backgrounds for a depth effect.
-- **Character Skins**: Multiple selectable skins available via a skin selector.
+- **Character Skins**: Multiple selectable skins, each with its own bullet, available via a skin selector.
 
 ## Gameplay Mechanics
 - **Controls**:
   - `Space`: Jump to avoid obstacles or gaps.
   - `M`: Shoot bullets when power-ups are active.
-  - `Pause/Continue`: Toggle between paused and active states.
+  - `P`, `Esc` or the pause button: Pause and continue. While paused, the menu button goes back to the main menu.
 - **Obstacles**:
-  - Spikes and robots reduce player health on collision.
+  - Poison bottles and robots cost one heart on collision, followed by a short moment of invincibility.
+  - Robots can be shot, poison can only be jumped. Robots flying high pass over a player who stays on the ground.
   - Falling off platforms results in game over.
-- **Scoring**: Points accumulate over time; high scores are saved to `high_score.txt`.
+- **Scoring**: Points accumulate with the distance, and each robot destroyed adds 50; high scores are saved to `high_score.txt`.
 - **Health**: Player starts with 3 hearts; depletion ends the game.
 - **Power-Ups**: Collecting buffs grants bullets to clear obstacles.
 
 ## Code Structure
-- **Main Components**:
-  - `main()`: Manages game loops for menu, skin selection, instructions, and gameplay.
-  - `resetGame()`: Resets player position, obstacles, and game state.
-  - `Init()`: Initializes SDL2, window, renderer, and required subsystems.
-  - `LoadMedia()`: Loads textures, sounds, and fonts.
-  - `Close()`: Frees resources and shuts down SDL.
-
-- **Game Loops**:
-  - **Menu Loop**: Handles main menu options (play, help, settings, exit).
-  - **Skin Selector**: Allows selection of character skins.
-  - **Instruction Loop**: Displays multi-page instructions.
-  - **Game Loop**: Controls player movement, obstacle generation, collision detection, and rendering.
+- **Rules** (`src/World`): Everything that decides what happens in the game: movement, jumping, collisions, score, difficulty and level generation. It does not use SDL, and it always runs at 60 ticks per second, so the game plays the same on every display. Tested by `tests/world_test.cpp`.
+- **Screens** (`src/App`): The window, and one function per screen (menu, help, skin selector, game, game over). Each one returns the screen to show next.
+- **Resources** (`src/Assets`, `src/LTexture`): Load the images, sounds and font, and free them.
+- **Helpers** (`src/Button`, `src/Game_Utils`, `src/Game_Base`): Clickable buttons, high score file, shared constants.
 
 - **Assets**:
   - **Images**: Backgrounds, buttons, skins, obstacles, power-ups (`images/` directory).
   - **Sounds**: Music and sound effects (jump, shoot, lose) in `sound/`.
   - **Fonts**: Pixel font for score display (`font/pixel_font.ttf`).
+
 ## How To Open/Play
-  Figure it yourself on this repo, or you can download from this: [Google Drive](https://drive.google.com/file/d/1qtKCvi1Qj0xWXW7wgQJk9Zg3ObisgMVH/view?usp=drive_link) (idk how to open it on another device too)
-  - Execute the .zip file and run the .exe file (I made 2 files cuz I cant handle the FPS T-T).
-  - Source code is included in the .zip file too.
+The game needs SDL2, SDL2_image, SDL2_mixer and SDL2_ttf.
+
+**macOS**
+```sh
+brew install cmake sdl2 sdl2_image sdl2_mixer sdl2_ttf
+cmake -B build && cmake --build build
+./build/DinoOdyssey
+```
+
+**Linux** (Debian, Ubuntu)
+```sh
+sudo apt install build-essential cmake libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev
+cmake -B build && cmake --build build
+./build/DinoOdyssey
+```
+
+**Windows (Code::Blocks)**
+1. Download the MinGW development packages of the four SDL2 libraries, and merge their `x86_64-w64-mingw32` folders into one at the root of this repo.
+2. Open `src/DinoOdyssey.cbp` and build.
+3. Copy the `.dll` files from `x86_64-w64-mingw32/bin` next to the `.exe`.
+
+**Tests** for the rules of the game, which do not need SDL to run: `./build/world_test`
+
+An older version for Windows can be downloaded from [Google Drive](https://drive.google.com/file/d/1qtKCvi1Qj0xWXW7wgQJk9Zg3ObisgMVH/view?usp=drive_link).
 
 ## References
 This project was built with guidance and inspiration from the following resources:
