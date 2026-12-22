@@ -18,10 +18,14 @@ const TOP_BAR: f32 = 70.0;
 const RIGHT_SIDE: f32 = WIDTH - 200.0;
 const SHOOT_FROM: f32 = 280.0;
 const ROAR_FROM: f32 = 150.0;
+const ROAR_SIDE: f32 = WIDTH - 160.0;
 const LEFT_SIDE: f32 = 160.0;
 const SLIDE_FROM: f32 = 310.0;
 /// Moving a finger down by this much slides, or falls faster.
 const SWIPE: f32 = 40.0;
+/// Unless it moves slower than this, in units per second: a thumb that rests on the screen
+/// drifts.
+const DRIFT: f32 = 160.0;
 
 #[derive(Clone, Copy, Default)]
 pub struct Controls {
@@ -53,7 +57,7 @@ enum Role {
 struct Finger {
     id: u64,
     role: Role,
-    /// Its highest position, where a swipe down is measured from.
+    /// Where a swipe down is measured from. It slowly follows the finger.
     top: f32,
 }
 
@@ -66,13 +70,13 @@ pub struct Input {
     waiting_for_release: bool,
 }
 
-fn role_at(position: Vec2, can_roar: bool) -> Role {
+fn role_at(position: Vec2) -> Role {
     if position.y <= TOP_BAR {
         Role::Nothing
     } else if position.x >= RIGHT_SIDE && position.y >= SHOOT_FROM {
         Role::Shoot
-    } else if position.x >= RIGHT_SIDE && position.y >= ROAR_FROM && can_roar {
-        Role::Roar
+    } else if position.x >= ROAR_SIDE && position.y >= ROAR_FROM {
+        Role::Roar // even when it is too early: a place that jumps or roars would be a trap
     } else if position.x < LEFT_SIDE && position.y >= SLIDE_FROM {
         Role::Slide
     } else {
@@ -86,7 +90,7 @@ impl Input {
         self.waiting_for_release = true;
     }
 
-    pub fn read(&mut self, view: &View, can_roar: bool) -> Controls {
+    pub fn read(&mut self, view: &View) -> Controls {
         let pressed = |keys: &[KeyCode]| keys.iter().any(|key| is_key_pressed(*key));
         let down = |keys: &[KeyCode]| keys.iter().any(|key| is_key_down(*key));
         let mut controls = Controls {
@@ -113,12 +117,9 @@ impl Input {
                 continue;
             }
             let started = known.is_none();
-            let mut finger = known.unwrap_or_else(|| Finger {
-                id: touch.id,
-                role: role_at(position, can_roar),
-                top: position.y,
-            });
-            finger.top = finger.top.min(position.y);
+            let mut finger =
+                known.unwrap_or_else(|| Finger { id: touch.id, role: role_at(position), top: position.y });
+            finger.top = position.y.min(finger.top + DRIFT * get_frame_time());
             let swiped = finger.role == Role::Jump && position.y - finger.top > SWIPE;
             if swiped {
                 finger.role = Role::Slide;
@@ -172,9 +173,7 @@ impl Input {
             HEIGHT - 205.0,
             if can_shoot { 0.8 } else { 0.25 },
         );
-        if can_roar {
-            let pulse = 0.75 + 0.25 * (get_time() * 7.0).sin() as f32;
-            show(&assets.touch_roar, true, right, 165.0, pulse);
-        }
+        let pulse = 0.75 + 0.25 * (get_time() * 7.0).sin() as f32;
+        show(&assets.touch_roar, can_roar, right, 165.0, if can_roar { pulse } else { 0.25 });
     }
 }

@@ -268,3 +268,102 @@ fn a_magnet_takes_power_ups_from_a_distance() {
     world.power = Power::Magnet;
     assert_eq!(world.tick(), [Event::PowerUp(PowerUpKind::Potion)]);
 }
+
+// --- several keys at once ----------------------------------------------------------------
+
+#[test]
+fn down_wins_over_a_jump_key_that_stays_held() {
+    let mut world = flat_world();
+    world.press_jump();
+    let mut slid = 0;
+    for tick in 0..200 {
+        world.hold_jump();
+        if tick == 20 {
+            world.press_down();
+        }
+        world.tick();
+        slid += u32::from(world.sliding);
+    }
+    assert!(slid > 150, "{slid} ticks of sliding");
+
+    world.press_jump();
+    assert!(jumps(&world.tick()), "but a new press jumps out of the slide");
+}
+
+#[test]
+fn a_key_held_since_a_pause_counts_in_the_air() {
+    let top = |held: bool| {
+        let mut world = flat_world();
+        world.press_jump();
+        world.tick();
+        world.release_jump();
+        if held {
+            world.hold_jump();
+        }
+        (0..60).fold(f32::INFINITY, |top, _| {
+            world.tick();
+            top.min(world.player.y)
+        })
+    };
+    assert!(top(true) < top(false) - 50.0);
+}
+
+#[test]
+fn shots_leave_from_the_same_height_during_a_slide() {
+    let height = |sliding: bool| {
+        let mut world = flat_world();
+        if sliding {
+            world.press_down();
+            world.tick();
+        }
+        world.ammo = 1;
+        world.press_shoot();
+        world.tick();
+        world.bullets[0].area.y
+    };
+    assert_eq!(height(true), height(false));
+}
+
+// --- things on the way above -------------------------------------------------------------
+
+/// A flat road with a way above it.
+fn two_ways() -> World {
+    let mut world = flat_world();
+    world
+        .platforms
+        .push(Platform { kind: PlatformKind::Upper, ..Platform::ground(0.0, GROUND_LEVEL_HIGH, 1e6) });
+    world
+}
+
+#[test]
+fn a_mushroom_is_out_of_reach_from_the_way_below() {
+    let bounces = |feet: f32, y: f32| {
+        (20..140).any(|distance| {
+            let mut world = two_ways();
+            world.player.y = feet - world.player.h;
+            let x = world.player.right() + distance as f32;
+            world.mushrooms = vec![Area::new(x, y - MUSHROOM_HEIGHT, MUSHROOM_WIDTH, MUSHROOM_HEIGHT)];
+            world.press_jump();
+            world.tick();
+            world.release_jump(); // a short jump
+            (0..60).flat_map(|_| world.tick()).any(|event| event == Event::Bounce)
+        })
+    };
+    assert!(bounces(GROUND_LEVEL_LOW, GROUND_LEVEL_LOW));
+    assert!(bounces(GROUND_LEVEL_HIGH, GROUND_LEVEL_HIGH));
+    assert!(!bounces(GROUND_LEVEL_LOW, GROUND_LEVEL_HIGH));
+}
+
+#[test]
+fn a_wire_below_the_way_above_is_not_a_close_call() {
+    for x in 200..500 {
+        let mut world = two_ways();
+        world.player.y = GROUND_LEVEL_HIGH - world.player.h;
+        let wire = Area::new(x as f32, GROUND_LEVEL_HIGH + 6.0, 24.0, 58.0);
+        world.obstacles = vec![Obstacle::new(ObstacleKind::Wire, wire)];
+        world.press_jump();
+        world.tick();
+        (0..80).for_each(|_| drop(world.tick()));
+        assert_eq!((world.near_misses, world.energy), (0, 0), "at {x}");
+    }
+}

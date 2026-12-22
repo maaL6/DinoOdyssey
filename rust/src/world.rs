@@ -62,10 +62,10 @@ pub const ZONE_TICKS: u32 = 75 * TICKS_PER_SECOND;
 pub const BOSS_TICKS: u32 = 40 * TICKS_PER_SECOND;
 pub const LAP_TICKS: u32 = ZONES as u32 * ZONE_TICKS + BOSS_TICKS;
 
-pub const FIRST_BOSS_HEALTH: u32 = 12;
+pub const FIRST_BOSS_HEALTH: u32 = 20;
 pub const BOSS_HEALTH_PER_LAP: u32 = 4;
 pub const BOSS_HIT_POINTS: u32 = 20;
-pub const BOSS_HIT_ENERGY: u32 = 8;
+pub const BOSS_HIT_ENERGY: u32 = 4;
 pub const BOSS_POINTS: u32 = 1000;
 pub const ROAR_DAMAGE: u32 = 4;
 /// Added to the speed of the ground.
@@ -529,9 +529,11 @@ impl World {
         self.jump_held = true;
     }
 
-    /// To call while the key stays down: jumps again after each landing.
+    /// To call while the key stays down: jumps again after each landing, unless the player
+    /// asks to slide.
     pub fn hold_jump(&mut self) {
-        if self.on_ground {
+        self.jump_held = true;
+        if self.on_ground && !self.down_held {
             self.press_jump();
         }
     }
@@ -721,7 +723,10 @@ impl World {
         if !self.jump_held && !self.bouncing {
             self.velocity_y = self.velocity_y.max(SHORT_JUMP_VELOCITY);
         }
-        if self.velocity_y >= 0.0 && self.mushrooms.iter().any(|area| area.overlaps(&self.player)) {
+        // The head can touch a mushroom of the way above: only the feet count.
+        let feet = self.player.bottom();
+        let on_mushroom = |area: &Area| area.overlaps(&self.player) && feet <= area.bottom() + 1.0;
+        if self.velocity_y >= 0.0 && self.mushrooms.iter().any(on_mushroom) {
             self.velocity_y = BOUNCE_VELOCITY;
             self.bouncing = true;
             self.slide_ticks = 0;
@@ -819,8 +824,10 @@ impl World {
             return;
         }
         self.ammo -= 1;
+        // At the same height during a slide, or it would pass under the machines.
+        let top = self.player.bottom() - STANDING_HEIGHT;
         self.bullets.push(Bullet {
-            area: Area::new(self.player.x - 11.0, self.player.y - 8.0, BULLET_SIZE, BULLET_SIZE),
+            area: Area::new(self.player.x - 11.0, top - 8.0, BULLET_SIZE, BULLET_SIZE),
             travelled: 0.0,
         });
         events.push(Event::Shoot);
@@ -857,7 +864,8 @@ impl World {
         let player = self.player;
         let dodging = !self.on_ground && self.invincible_ticks == 0;
         let mut missed = Vec::new();
-        for obstacle in self.obstacles.iter_mut().filter(|o| !o.passed) {
+        // A jump never passes near a wire, except those that hang below the way above.
+        for obstacle in self.obstacles.iter_mut().filter(|o| !o.passed && o.kind != ObstacleKind::Wire) {
             let area = obstacle.area;
             if area.right() < player.x {
                 obstacle.passed = true;

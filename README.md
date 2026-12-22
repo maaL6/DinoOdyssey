@@ -50,7 +50,7 @@ https://www.youtube.com/watch?v=RNzA3VogItw
   - Mushrooms (Greenhouse) throw Dino over a long row of bottles.
   - Thin ice (Frozen Vault) breaks a moment after the first step: jump in time.
   - Hot air (Reactor) carries Dino over wide gaps: hold jump to rise, let go to sink.
-- **The Warden** comes after five minutes, for 40 seconds. One of its cannons lights up before each shot: jump over the low ones, slide under the high ones. It has 12 points of health, 4 more on each lap; a bullet takes 1, a roar 4. Beating it gives 1000 points, a heart, a full voice, and a road covered with amber until the end of the time it had left.
+- **The Warden** comes after five minutes, for 40 seconds. One of its cannons lights up before each shot: jump over the low ones, slide under the high ones. It has 20 points of health, 4 more on each lap; a bullet takes 1, a roar 4. Beating it gives 1000 points, a heart, a full voice, and a road covered with amber until the end of the time it had left.
 - **Scoring**: Points accumulate with the distance. Each machine destroyed adds 50, each close call 10, multiplied by the combo, each key 100 and each piece of amber 5.
 - **Power-Ups**: Green potions give three shots. Shields take the next hit. Clocks slow time down for a few seconds. Hearts, which are rare, heal one wound.
 - **Skins**: Violet starts with its voice half ready, Rose gets one more shot from each potion, Azure falls slowly while jump is held, and Arcane attracts the things around it.

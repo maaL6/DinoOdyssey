@@ -101,9 +101,9 @@ impl World {
     }
 
     fn new_boss(&mut self) -> Boss {
-        let under_player =
-            |platform: &&Platform| platform.x <= self.player.right() && platform.right() >= self.player.x;
-        let ground = self.platforms.iter().find(under_player).map_or(GROUND_LEVEL_LOW, |p| p.y);
+        // The road of the fight is by far the longest. The player may still be over the gap before it.
+        let road = self.platforms.iter().max_by(|a, b| a.w.total_cmp(&b.w));
+        let ground = road.map_or(GROUND_LEVEL_LOW, |road| road.y);
         let health = FIRST_BOSS_HEALTH + BOSS_HEALTH_PER_LAP * (self.ticks / LAP_TICKS);
         Boss {
             area: Area::new(FAR_AWAY, ground - ABOVE_GROUND - SIZE, SIZE, SIZE),

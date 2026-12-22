@@ -228,7 +228,7 @@ impl App {
         let mut page = 0;
         loop {
             let view = View::begin(&self.assets.font);
-            self.input.read(&view, false); // to know whether to speak of keys or of touching
+            self.input.read(&view); // to know whether to speak of keys or of touching
             if page == 0 {
                 draw_at(&self.assets.introduction, 0.0, 0.0);
             } else {
@@ -295,11 +295,7 @@ impl App {
             5 => [
                 (&assets.plant, 2, ["Greenhouse: these flowers".into(), "need a long jump.".into()]),
                 (&assets.crystal, 1, ["Frozen Vault: look up,".into(), "crystals fall on the road.".into()]),
-                (
-                    &assets.drone,
-                    2,
-                    ["Reactor: drones are fast.".into(), "Shoot them or let them pass.".into()],
-                ),
+                (&assets.drone, 2, ["Reactor: drones are fast.".into(), "Shoot them, or dodge them.".into()]),
             ],
             6 => [
                 (&assets.mushroom, 2, ["Mushrooms throw you".into(), "over what follows.".into()]),

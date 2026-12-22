@@ -52,8 +52,8 @@ const BOUNCE_LENGTH: f32 = 70.0;
 const LONGEST_GROUND: u32 = 720;
 const BEFORE_FIGHT: f32 = 20.0;
 const AFTER_FIGHT: f32 = 60.0;
-const FIGHT_POTIONS: u32 = 7;
-const TICKS_BETWEEN_POTIONS: f32 = 270.0;
+const FIGHT_POTIONS: u32 = 8;
+const TICKS_BETWEEN_POTIONS: f32 = 240.0;
 
 /// The other patterns of a zone are those of the city.
 const ZONE_PATTERN_PROBABILITY: f32 = 0.45;

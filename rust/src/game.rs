@@ -53,6 +53,7 @@ pub struct Run {
     hit_pause: f32,
     jumped_at: u32,
     exploded_at: u32,
+    roared_at: u32,
     unsaved_seconds: f32,
 }
 
@@ -89,7 +90,7 @@ impl App {
         loop {
             let view = View::begin(&self.assets.font);
             let can_roar = world.energy == ROAR_ENERGY;
-            let controls = self.input.read(&view, can_roar);
+            let controls = self.input.read(&view);
             let away = get_frame_time() > AWAY_SECONDS;
             let mut toggle_pause = controls.pause || (away && !paused);
             if !paused && !away {
@@ -135,6 +136,12 @@ impl App {
     /// Lets the world live for the duration of a frame.
     fn advance(&mut self, world: &mut World, step: &mut FixedStep, controls: Controls) {
         let seconds = get_frame_time().min(LONGEST_FRAME_SECONDS);
+        if controls.slide {
+            world.press_down();
+        }
+        if !controls.slide_held {
+            world.release_down();
+        }
         if controls.jump {
             world.press_jump();
         } else if controls.jump_held {
@@ -142,12 +149,6 @@ impl App {
         }
         if !controls.jump_held {
             world.release_jump(); // even right after pressing it: a very short tap
-        }
-        if controls.slide {
-            world.press_down();
-        }
-        if !controls.slide_held {
-            world.release_down();
         }
         if controls.shoot {
             world.press_shoot();
@@ -166,6 +167,11 @@ impl App {
                     self.react(world, event);
                 }
             }
+        }
+
+        let crossed = |platform: &Platform| platform.right() < world.player.x;
+        if world.platforms.iter().any(|platform| platform.kind == PlatformKind::Ice && crossed(platform)) {
+            self.learn(Hint::Ice);
         }
 
         let run = &mut self.run;
@@ -214,6 +220,7 @@ impl App {
             }
             Event::Roar => {
                 effects.wave(&world.player);
+                self.run.roared_at = world.ticks();
                 if !calm {
                     effects.shake();
                 }
@@ -284,7 +291,10 @@ impl App {
             Event::Death => self.audio.effect(&self.assets.lose),
             Event::Destroyed { area, points } => {
                 effects.explosion(&area);
-                effects.text(multiplied(points), &area, GOLD);
+                // The combo does not count for what a roar sweeps away.
+                let swept = self.run.roared_at == world.ticks();
+                let text = if swept { format!("+{points}") } else { multiplied(points) };
+                effects.text(text, &area, GOLD);
                 // A roar destroys many things at once: one sound is loud enough.
                 if self.run.exploded_at != world.ticks() {
                     self.run.exploded_at = world.ticks();
@@ -469,7 +479,7 @@ impl App {
         let start = get_time();
         loop {
             let view = View::begin(&self.assets.font);
-            let controls = self.input.read(&view, false);
+            let controls = self.input.read(&view);
             self.run.effects.update(get_frame_time(), 0.0);
             self.draw_world(&view, &world, 1.0);
             draw_at(&self.assets.game_over, 0.0, 0.0);

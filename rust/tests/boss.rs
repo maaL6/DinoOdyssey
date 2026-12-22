@@ -225,3 +225,42 @@ fn winning_early_covers_the_rest_of_the_road_with_amber() {
     }
     assert!(longest < 60, "{longest} ticks without amber");
 }
+
+/// Those who come with everything they can carry still have to dodge for a while.
+#[test]
+fn it_survives_a_full_load_and_a_roar() {
+    let mut world = fight(5);
+    world.ammo = MAX_AMMO;
+    world.energy = ROAR_ENERGY;
+    let start = world.ticks();
+    while world.boss.is_some() {
+        world.press_shoot();
+        world.press_roar();
+        world.tick();
+        keep_alive(&mut world);
+    }
+    assert_eq!(world.bosses_defeated, 1);
+    let seconds = (world.ticks() - start) / TICKS_PER_SECOND;
+    assert!((7..30).contains(&seconds), "{seconds} s");
+}
+
+/// The player may be over a gap when it arrives.
+#[test]
+fn it_shoots_along_the_road_wherever_the_player_is() {
+    for seed in [5, 21110] {
+        let mut world = fight(seed);
+        let is_road = |p: &&Platform| p.kind == PlatformKind::Ground && p.w > 20_000.0;
+        let road = world.platforms.iter().find(is_road).unwrap().y;
+        for _ in 0..600 {
+            for event in world.tick() {
+                let shot = world.obstacles.last().map(|shot| shot.area.bottom());
+                match event {
+                    Event::BossShot(Aim::Low) => assert_eq!(shot, Some(road), "seed {seed}"),
+                    Event::BossShot(Aim::High) => assert!(shot < Some(road), "seed {seed}"),
+                    _ => {}
+                }
+            }
+            keep_alive(&mut world);
+        }
+    }
+}
