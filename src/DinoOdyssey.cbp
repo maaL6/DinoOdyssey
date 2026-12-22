@@ -12,10 +12,8 @@
 				<Option type="1" />
 				<Option compiler="gcc" />
 				<Compiler>
-					<Add option="-std=gnu++17" />
 					<Add option="-g" />
 					<Add option="-static-libgcc -static-libstdc++" />
-					<Add directory="../x86_64-w64-mingw32/include" />
 				</Compiler>
 			</Target>
 			<Target title="Release">
@@ -33,17 +31,34 @@
 		</Build>
 		<Compiler>
 			<Add option="-Wall" />
+			<Add option="-std=gnu++17" />
+			<Add directory="../x86_64-w64-mingw32/include" />
 		</Compiler>
+		<Linker>
+			<Add library="mingw32" />
+			<Add library="SDL2main" />
+			<Add library="SDL2" />
+			<Add library="SDL2_image" />
+			<Add library="SDL2_mixer" />
+			<Add library="SDL2_ttf" />
+			<Add directory="../x86_64-w64-mingw32/lib" />
+		</Linker>
+		<Unit filename="App.cpp" />
+		<Unit filename="App.h" />
+		<Unit filename="Assets.cpp" />
+		<Unit filename="Assets.h" />
 		<Unit filename="Button.cpp" />
 		<Unit filename="Button.h" />
-		<Unit filename="Elements.h" />
 		<Unit filename="Game_Base.cpp" />
 		<Unit filename="Game_Base.h" />
 		<Unit filename="Game_Utils.cpp" />
 		<Unit filename="Game_Utils.h" />
 		<Unit filename="LTexture.cpp" />
 		<Unit filename="LTexture.h" />
-		<Unit filename="high_score.txt" />
+		<Unit filename="Story.cpp" />
+		<Unit filename="Story.h" />
+		<Unit filename="World.cpp" />
+		<Unit filename="World.h" />
 		<Unit filename="main.cpp" />
 		<Extensions>
 			<lib_finder disable_auto="1" />

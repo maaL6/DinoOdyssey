@@ -1,0 +1,83 @@
+# Push a tag like v2.1.0 to publish the packages and the web version.
+# It can also be started by hand from the Actions tab: then only the web version is published.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      matrix:
+        include:
+          - { system: macos, runner: macos-latest }
+          - { system: windows, runner: windows-latest }
+          - { system: linux, runner: ubuntu-22.04 } # an old one, so that the game runs on more systems
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: matrix.system == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libx11-dev libxi-dev libgl1-mesa-dev libasound2-dev
+      - run: rustup toolchain install stable --profile minimal
+      - if: matrix.system == 'macos'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: rust/packaging/package.sh ${{ matrix.system }}
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dino-odyssey-${{ matrix.system }}
+          path: rust/packages/*
+          if-no-files-found: error
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libx11-dev libxi-dev libgl1-mesa-dev libasound2-dev
+      - run: rust/build-web.sh
+      - run: cd rust/dist && zip -qr ../dino-odyssey-web.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dino-odyssey-web
+          path: rust/dino-odyssey-web.zip
+          if-no-files-found: error
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: rust/dist
+
+  # Needs two settings, once: "Pages > Source: GitHub Actions", and in "Environments >
+  # github-pages" a rule that allows the tags v*, because only main can publish at first.
+  pages:
+    needs: web
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [package, web]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          pattern: dino-odyssey-*
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

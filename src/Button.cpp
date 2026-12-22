@@ -1,122 +1,25 @@
 #include "Button.h"
 
-Button::Button()
+Button::Button(int x, int y, SDL_Rect interactArea, ButtonSheet buttonSheet)
+	: position{x, y}, interact{x + interactArea.x, y + interactArea.y, interactArea.w, interactArea.h}, sheet(buttonSheet)
 {
-	position.x = 0;
-	position.y = 0;
-
-	currentSprite = BUTTON_MOUSE_OUT;
 }
 
-Button::Button(int x, int y)
+bool Button::HandleEvent(const SDL_Event& e)
 {
-	position.x = x;
-	position.y = y;
+	SDL_Point mouse;
+	if (e.type == SDL_MOUSEMOTION) mouse = {e.motion.x, e.motion.y};
+	else if (e.type == SDL_MOUSEBUTTONDOWN) mouse = {e.button.x, e.button.y};
+	else return false;
 
-	currentSprite = BUTTON_MOUSE_OUT;
+	hovered = SDL_PointInRect(&mouse, &interact);
+	return hovered && e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT;
 }
 
-void Button::SetInteract(int x, int y, int w, int h)
+void Button::Render(SDL_Renderer* renderer, const LTexture& texture) const
 {
-    interact.x = x;
-    interact.y = y;
-    interact.w = w;
-    interact.h = h;
-}
-
-void Button::SetPosition(int x, int y)
-{
-	position.x = x;
-	position.y = y;
-}
-
-bool Button::IsInside(SDL_Event *e, int size)
-{
-	if (e->type == SDL_MOUSEMOTION || e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP)
-	{
-		int x, y;
-		int button_width, button_height;
-		if (size == SMALL_BUTTON)
-		{
-			button_width = SMALL_BUTTON_WIDTH;
-			button_height = SMALL_BUTTON_HEIGHT;
-		}
-		else
-		{
-			button_width = COMMON_BUTTON_WIDTH;
-			button_height = COMMON_BUTTON_HEIGHT;
-		}
-
-		SDL_GetMouseState(&x, &y);
-
-		bool inside = true;
-		if (x < position.x)
-		{
-			inside = false;
-		}
-		else if (x > position.x + button_width)
-		{
-			inside = false;
-		}
-		else if (y < position.y)
-		{
-			inside = false;
-		}
-		else if (y > position.y + button_height)
-		{
-			inside = false;
-		}
-		return inside;
-	}
-	return false;
-}
-
-bool Button::IsInside2(SDL_Event *e, int size)
-{
-	if (e->type == SDL_MOUSEMOTION || e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP)
-	{
-		int x, y;
-		int button_width, button_height;
-
-		int interactX = interact.x,
-            interactY = interact.y,
-            interactW = interact.w,
-            interactH = interact.h;
-
-		SDL_GetMouseState(&x, &y);
-
-		bool inside = true;
-		if (x < position.x + interactX)
-		{
-			inside = false;
-		}
-		else if (x > position.x + interactW + interactX)
-		{
-			inside = false;
-		}
-		else if (y < position.y + interactY)
-		{
-			inside = false;
-		}
-		else if (y > position.y + interactH + interactY)
-		{
-			inside = false;
-		}
-        //std::cout << x << " " << y << "\n";
-		return inside;
-	}
-	return false;
-}
-
-int Button::GetX(){
-    return position.x;
-}
-
-int Button::GetY(){
-    return position.y;
-}
-
-void Button::Render(SDL_Rect* currentClip, SDL_Renderer* gRenderer, LTexture gButtonTexture)
-{
-	gButtonTexture.Render(position.x, position.y, gRenderer, currentClip);
+	int width = texture.GetWidth() / 2;
+	bool secondSprite = hovered == (sheet == ButtonSheet::NormalFirst);
+	SDL_Rect clip = {secondSprite ? width : 0, 0, width, texture.GetHeight()};
+	texture.Render(static_cast<float>(position.x), static_cast<float>(position.y), renderer, &clip);
 }

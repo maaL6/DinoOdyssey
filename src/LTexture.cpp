@@ -1,13 +1,5 @@
 #include "LTexture.h"
 
-LTexture::LTexture()
-{
-	mTexture = nullptr;
-
-	mWidth = 0;
-	mHeight = 0;
-}
-
 LTexture::~LTexture()
 {
 	Free();
@@ -15,95 +7,66 @@ LTexture::~LTexture()
 
 void LTexture::Free()
 {
-	if (mTexture != nullptr)
-	{
-		mTexture = nullptr;
-		mWidth = 0;
-		mHeight = 0;
-	}
+	if (mTexture != nullptr) SDL_DestroyTexture(mTexture);
+	mTexture = nullptr;
+	mWidth = 0;
+	mHeight = 0;
+	mText.clear();
 }
 
-bool LTexture::LoadFromRenderedText(std::string textureText,TTF_Font *gFont, SDL_Color textColor, SDL_Renderer *gRenderer)
+bool LTexture::CreateFromSurface(SDL_Surface* surface, SDL_Renderer* renderer)
 {
-	Free();
-
-	SDL_Surface* textSurface = TTF_RenderText_Solid(gFont, textureText.c_str(), textColor);
-	if (textSurface == NULL)
+	mTexture = SDL_CreateTextureFromSurface(renderer, surface);
+	if (mTexture == nullptr)
 	{
-		printf("Unable to render text surface! SDL_ttf Error: %s\n", TTF_GetError());
+		LogError("Can not create texture from surface");
 	}
 	else
 	{
-		mTexture = SDL_CreateTextureFromSurface(gRenderer, textSurface);
-		if (mTexture == NULL)
-		{
-			printf("Unable to create texture from rendered text! SDL Error: %s\n", SDL_GetError());
-		}
-		else
-		{
-			mWidth = textSurface->w;
-			mHeight = textSurface->h;
-		}
-
-		SDL_FreeSurface(textSurface);
+		mWidth = surface->w;
+		mHeight = surface->h;
 	}
-
-	return mTexture != NULL;
-}
-
-bool LTexture::LoadFromFile(std::string path, SDL_Renderer *gRenderer)
-{
-	Free();
-
-	SDL_Texture* tmpTexture = nullptr;
-
-	SDL_Surface* tmpSurface = IMG_Load(path.c_str());
-	if (tmpSurface == nullptr)
-	{
-		LogError("Can not load image.", IMG_ERROR);
-	}
-	else
-	{
-		SDL_SetColorKey(tmpSurface, SDL_TRUE, SDL_MapRGB(tmpSurface->format, 0, 255, 255));
-
-		tmpTexture = SDL_CreateTextureFromSurface(gRenderer, tmpSurface);
-		if (tmpTexture == nullptr)
-		{
-			LogError("Can not create texture from surface.", SDL_ERROR);
-		}
-		else
-		{
-			mWidth = tmpSurface->w;
-			mHeight = tmpSurface->h;
-		}
-
-		SDL_FreeSurface(tmpSurface);
-	}
-
-	mTexture = tmpTexture;
-
+	SDL_FreeSurface(surface);
 	return mTexture != nullptr;
 }
 
-void LTexture::Render(int x, int y, SDL_Renderer* gRenderer, SDL_Rect* clip)
+bool LTexture::LoadFromFile(const std::string& path, SDL_Renderer* renderer)
 {
-	SDL_Rect renderSpace = { x, y, mWidth, mHeight };
+	Free();
 
-	if (clip != nullptr)
+	SDL_Surface* surface = IMG_Load(path.c_str());
+	if (surface == nullptr)
 	{
-		renderSpace.w = clip->w;
-		renderSpace.h = clip->h;
+		LogError("Can not load image " + path, IMG_ERROR);
+		return false;
 	}
-
-	SDL_RenderCopy(gRenderer, mTexture, clip, &renderSpace);
+	SDL_SetColorKey(surface, SDL_TRUE, SDL_MapRGB(surface->format, 0, 255, 255));
+	return CreateFromSurface(surface, renderer);
 }
 
-int LTexture::GetWidth()
+bool LTexture::LoadFromRenderedText(const std::string& text, TTF_Font* font, SDL_Color color, SDL_Renderer* renderer)
 {
-	return mWidth;
+	if (mTexture != nullptr && text == mText) return true;
+	Free();
+
+	SDL_Surface* surface = TTF_RenderText_Solid(font, text.c_str(), color);
+	if (surface == nullptr)
+	{
+		LogError("Can not render text", TTF_ERROR);
+		return false;
+	}
+	mText = text;
+	return CreateFromSurface(surface, renderer);
 }
 
-int LTexture::GetHeight()
+void LTexture::Render(float x, float y, SDL_Renderer* renderer, const SDL_Rect* clip) const
 {
-	return mHeight;
+	float width = static_cast<float>(clip != nullptr ? clip->w : mWidth);
+	float height = static_cast<float>(clip != nullptr ? clip->h : mHeight);
+	RenderTo({x, y, width, height}, renderer, clip);
+}
+
+void LTexture::RenderTo(const SDL_FRect& area, SDL_Renderer* renderer, const SDL_Rect* clip) const
+{
+	SDL_RenderCopyF(renderer, mTexture, clip, &area);
 }

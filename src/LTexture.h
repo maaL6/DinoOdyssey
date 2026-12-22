@@ -3,30 +3,38 @@
 
 #include "Game_Base.h"
 
+// Owns one SDL_Texture and destroys it when freed. It cannot be copied, because two
+// copies would destroy the same texture twice: pass it by reference.
 class LTexture
 {
 public:
-	LTexture();
-
+	LTexture() = default;
 	~LTexture();
+
+	LTexture(const LTexture&) = delete;
+	LTexture& operator=(const LTexture&) = delete;
 
 	void Free();
 
-	bool LoadFromRenderedText(std::string textureText, TTF_Font* gFont, SDL_Color textColor, SDL_Renderer* gRenderer);
+	bool LoadFromFile(const std::string& path, SDL_Renderer* renderer);
 
-	bool LoadFromFile(std::string path, SDL_Renderer *gRenderer);
+	// Does nothing when the text has not changed since the last call.
+	bool LoadFromRenderedText(const std::string& text, TTF_Font* font, SDL_Color color, SDL_Renderer* renderer);
 
-	void Render(int x, int y, SDL_Renderer* gRenderer, SDL_Rect* clip = nullptr);
+	void Render(float x, float y, SDL_Renderer* renderer, const SDL_Rect* clip = nullptr) const;
 
-	int GetWidth();
+	void RenderTo(const SDL_FRect& area, SDL_Renderer* renderer, const SDL_Rect* clip = nullptr) const;
 
-	int GetHeight();
+	int GetWidth() const { return mWidth; }
+	int GetHeight() const { return mHeight; }
 
+private:
+	bool CreateFromSurface(SDL_Surface* surface, SDL_Renderer* renderer);
 
-	SDL_Texture* mTexture;
-
-	int mWidth;
-	int mHeight;
+	SDL_Texture* mTexture = nullptr;
+	int mWidth = 0;
+	int mHeight = 0;
+	std::string mText;
 };
 
-#endif // !LTEXTURE_H_
+#endif
