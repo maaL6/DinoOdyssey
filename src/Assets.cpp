@@ -27,13 +27,13 @@ bool Assets::Load(SDL_Renderer* renderer)
 		if (!target.LoadFromFile(GamePath(path), renderer)) success = false;
 	};
 
-	music(gameMusic, "sound/loop.mp3");
+	music(gameMusic, "sound/loop.ogg");
 	music(menuMusic, "sound/menu_audio.ogg");
 	sound(click, "sound/mouse_click.wav");
 	sound(jump, "sound/jump_sound.wav");
 	sound(lose, "sound/lose_sound.wav");
-	sound(shoot, "sound/shooting_sound.mp3");
-	sound(buff, "sound/buff_sound.mp3");
+	sound(shoot, "sound/shooting_sound.ogg");
+	sound(buff, "sound/buff_sound.ogg");
 
 	font = TTF_OpenFont(GamePath("font/pixel_font.ttf").c_str(), 28);
 	smallFont = TTF_OpenFont(GamePath("font/pixel_font.ttf").c_str(), 20);
