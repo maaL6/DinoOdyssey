@@ -11,19 +11,20 @@ const PAUSE_KEYS: [KeyCode; 2] = [KeyCode::P, KeyCode::Escape];
 
 /// The top of the screen is for the pause button.
 const TOP_BAR: f32 = 70.0;
-/// Touching anywhere else jumps.
-const SHOOT_AREA: Rect = Rect::new(WIDTH - 200.0, HEIGHT - 220.0, 200.0, 220.0);
+/// Touching to the right of and below this point shoots, even outside the picture: this is
+/// where the thumb rests on a phone. Touching anywhere else jumps.
+const SHOOT_FROM: Vec2 = Vec2::new(WIDTH - 200.0, HEIGHT - 220.0);
 
 #[derive(Clone, Copy, Default)]
 pub struct Controls {
-    /// The jump key was pressed, or is held.
+    /// The jump key was pressed just now.
     pub jump: bool,
     /// It is held right now.
     pub jump_held: bool,
     pub shoot: bool,
     pub shoot_held: bool,
     pub pause: bool,
-    /// The jump key was pressed just now. Touching the screen does not count.
+    /// Like `jump`, but touching the screen does not count.
     pub confirm: bool,
 }
 
@@ -31,6 +32,8 @@ pub struct Controls {
 #[derive(Default)]
 pub struct Input {
     pub touch: bool,
+    /// The fingers already on the screen in the previous frame.
+    fingers: Vec<u64>,
     waiting_for_release: bool,
 }
 
@@ -43,9 +46,8 @@ impl Input {
     pub fn read(&mut self, view: &View) -> Controls {
         let pressed = |keys: &[KeyCode]| keys.iter().any(|key| is_key_pressed(*key));
         let down = |keys: &[KeyCode]| keys.iter().any(|key| is_key_down(*key));
-        // A very short tap is only seen as pressed.
         let mut controls = Controls {
-            jump: pressed(&JUMP_KEYS) || down(&JUMP_KEYS),
+            jump: pressed(&JUMP_KEYS),
             jump_held: down(&JUMP_KEYS),
             shoot: pressed(&SHOOT_KEYS),
             shoot_held: down(&SHOOT_KEYS),
@@ -53,22 +55,29 @@ impl Input {
             confirm: pressed(&JUMP_KEYS),
         };
 
+        let mut fingers = Vec::new();
         for touch in touches() {
             self.touch = true;
             let position = view.window_to_view(touch.position / screen_dpi_scale());
-            let started = touch.phase == TouchPhase::Started;
             let held = !matches!(touch.phase, TouchPhase::Ended | TouchPhase::Cancelled);
-            if SHOOT_AREA.contains(position) {
+            if held {
+                fingers.push(touch.id);
+            }
+            // Only the last phase of the frame is known: a quick tap may already have ended.
+            let is_new = !self.fingers.contains(&touch.id) && touch.phase != TouchPhase::Cancelled;
+            let started = is_new || touch.phase == TouchPhase::Started;
+            if position.x >= SHOOT_FROM.x && position.y >= SHOOT_FROM.y {
                 controls.shoot |= started;
                 controls.shoot_held |= held;
             } else if position.y > TOP_BAR {
-                controls.jump |= started || held;
+                controls.jump |= started;
                 controls.jump_held |= held;
             }
         }
+        self.fingers = fingers;
 
-        self.waiting_for_release &= controls.jump_held || controls.shoot_held;
         if self.waiting_for_release {
+            self.waiting_for_release = controls.jump_held || controls.shoot_held;
             return Controls { pause: controls.pause, ..Default::default() };
         }
         controls

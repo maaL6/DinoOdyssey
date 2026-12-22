@@ -84,24 +84,24 @@ pub struct Assets {
 
 impl Assets {
     pub async fn load() -> Result<Self, String> {
-        let mut loader = Loader::download().await?;
+        let mut loader = Loader::start().await?;
         let font = load_ttf_font_from_bytes(loader.bytes(FONT)?)
             .map_err(|error| format!("Can not read the font: {error}"))?;
 
         Ok(Self {
             font,
 
-            game_music: loader.sound("loop.ogg").await?,
-            menu_music: loader.sound("menu_audio.ogg").await?,
-            click: loader.sound("mouse_click.ogg").await?,
-            jump: loader.sound("jump_sound.wav").await?,
-            lose: loader.sound("lose_sound.wav").await?,
-            shoot: loader.sound("shooting_sound.ogg").await?,
-            buff: loader.sound("buff_sound.ogg").await?,
-            explosion: loader.sound("explosion.ogg").await?,
-            near_miss: loader.sound("near_miss.ogg").await?,
-            zone: loader.sound("zone.ogg").await?,
-            unlock: loader.sound("unlock.ogg").await?,
+            game_music: loader.sound("loop.ogg")?,
+            menu_music: loader.sound("menu_audio.ogg")?,
+            click: loader.sound("mouse_click.ogg")?,
+            jump: loader.sound("jump_sound.wav")?,
+            lose: loader.sound("lose_sound.wav")?,
+            shoot: loader.sound("shooting_sound.ogg")?,
+            buff: loader.sound("buff_sound.ogg")?,
+            explosion: loader.sound("explosion.ogg")?,
+            near_miss: loader.sound("near_miss.ogg")?,
+            zone: loader.sound("zone.ogg")?,
+            unlock: loader.sound("unlock.ogg")?,
 
             menu: loader.image("menu/bgg").await?,
             menu_shade: loader.image("menu/trans").await?,
@@ -156,81 +156,108 @@ impl Assets {
     }
 }
 
-type Download = Pin<Box<dyn Future<Output = Result<Vec<u8>, macroquad::Error>>>>;
+type Work<'a, T> = Pin<Box<dyn Future<Output = Result<T, macroquad::Error>> + 'a>>;
 
-/// The contents of the files, and how much of the work is done.
-struct Loader {
-    files: HashMap<String, Vec<u8>>,
+/// Shows how much of the work is done.
+struct LoadingBar {
+    done: usize,
     total: usize,
     last_frame: f64,
 }
 
-impl Loader {
-    /// Downloads all files at the same time, which matters a lot in a browser.
-    async fn download() -> Result<Self, String> {
-        let mut waiting: Vec<(String, Download)> = Vec::new();
-        for file in all_files() {
-            let path = asset_path(&file);
-            waiting.push((file, Box::pin(async move { load_file(&path).await })));
-        }
-
-        let mut loader = Self { files: HashMap::new(), total: waiting.len(), last_frame: date::now() };
-        while !waiting.is_empty() {
-            let mut still_waiting = Vec::new();
-            for (file, mut download) in waiting {
-                match download.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-                    Poll::Ready(Ok(bytes)) => drop(loader.files.insert(file, bytes)),
-                    Poll::Ready(Err(error)) => return Err(format!("Can not load {file}: {error}")),
-                    Poll::Pending => still_waiting.push((file, download)),
-                }
-            }
-            waiting = still_waiting;
-            loader.show_progress().await;
-        }
-        Ok(loader)
-    }
-
-    /// Downloading is the first half of the bar, and decoding the second one.
-    async fn show_progress(&mut self) {
+impl LoadingBar {
+    async fn show(&mut self) {
         const BAR: Rect = Rect::new(-150.0, 0.0, 300.0, 14.0);
         const PINK: Color = Color::new(1.0, 0.17, 0.5, 1.0);
 
-        let downloaded = self.files.len() as f32 / self.total as f32;
         let bar = BAR.offset(vec2(screen_width() / 2.0, screen_height() / 2.0));
         clear_background(BLACK);
         draw_text("Loading...", bar.x, bar.y - 14.0, 32.0, WHITE);
-        draw_rectangle(bar.x, bar.y, bar.w * downloaded, bar.h, PINK);
+        draw_rectangle(bar.x, bar.y, bar.w * self.done as f32 / self.total as f32, bar.h, PINK);
         draw_rectangle_lines(bar.x - 4.0, bar.y - 4.0, bar.w + 8.0, bar.h + 8.0, 3.0, PINK);
         next_frame().await;
         self.last_frame = date::now();
     }
 
-    /// Lets the window breathe while decoding.
-    async fn breathe(&mut self) {
+    /// One more thing is done. Lets the window breathe from time to time.
+    async fn advance(&mut self) {
+        self.done += 1;
         if date::now() - self.last_frame > 0.1 {
-            next_frame().await;
-            self.last_frame = date::now();
+            self.show().await;
         }
+    }
+
+    /// Does everything at the same time, which matters a lot in a browser.
+    async fn wait_for<T>(
+        &mut self,
+        mut waiting: Vec<(String, Work<'_, T>)>,
+    ) -> Result<HashMap<String, T>, String> {
+        let mut results = HashMap::new();
+        while !waiting.is_empty() {
+            let mut still_waiting = Vec::new();
+            for (file, mut work) in waiting {
+                match work.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+                    Poll::Ready(Ok(result)) => {
+                        results.insert(file, result);
+                        self.done += 1;
+                    }
+                    Poll::Ready(Err(error)) => return Err(format!("Can not load {file}: {error}")),
+                    Poll::Pending => still_waiting.push((file, work)),
+                }
+            }
+            waiting = still_waiting;
+            self.show().await;
+        }
+        Ok(results)
+    }
+}
+
+struct Loader {
+    files: HashMap<String, Vec<u8>>,
+    sounds: HashMap<String, Sound>,
+    bar: LoadingBar,
+}
+
+impl Loader {
+    /// Downloads all files and decodes the sounds.
+    async fn start() -> Result<Self, String> {
+        let names = all_files();
+        // Every file is downloaded, then decoded.
+        let mut bar = LoadingBar { done: 0, total: 2 * names.len(), last_frame: date::now() };
+        let download = |file: String| -> (String, Work<Vec<u8>>) {
+            let path = asset_path(&file);
+            (file, Box::pin(async move { load_file(&path).await }))
+        };
+        let files = bar.wait_for(names.into_iter().map(download).collect()).await?;
+
+        let mut decoding: Vec<(String, Work<Sound>)> = Vec::new();
+        for file in SOUNDS.iter().map(|name| sound_path(name)) {
+            if let Some(bytes) = files.get(&file) {
+                decoding.push((file, Box::pin(load_sound_from_bytes(bytes))));
+            }
+        }
+        let sounds = bar.wait_for(decoding).await?;
+        Ok(Self { files, sounds, bar })
     }
 
     fn bytes(&self, file: &str) -> Result<&[u8], String> {
         self.files.get(file).map(Vec::as_slice).ok_or_else(|| format!("{file} is not in the list of files"))
     }
 
-    async fn sound(&mut self, name: &str) -> Result<Sound, String> {
-        self.breathe().await;
-        let path = sound_path(name);
-        let sound = load_sound_from_bytes(self.bytes(&path)?).await;
-        sound.map_err(|error| format!("Can not read {path}: {error}"))
+    fn sound(&self, name: &str) -> Result<Sound, String> {
+        self.sounds
+            .get(&sound_path(name))
+            .cloned()
+            .ok_or_else(|| format!("{name} is not in the list of sounds"))
     }
 
     async fn image(&mut self, name: &str) -> Result<Texture2D, String> {
-        self.breathe().await;
         let path = image_path(name);
         let image = Image::from_file_with_format(self.bytes(&path)?, Some(ImageFormat::Png))
             .map_err(|error| format!("Can not read {path}: {error}"))?;
         let texture = Texture2D::from_image(&image);
         texture.set_filter(FilterMode::Linear);
+        self.bar.advance().await;
         Ok(texture)
     }
 

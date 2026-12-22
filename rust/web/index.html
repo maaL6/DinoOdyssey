@@ -18,6 +18,27 @@ canvas { display: block; outline: none; touch-action: none; -webkit-user-select:
 <body>
 <canvas id="glcanvas" tabindex="1"></canvas>
 <p id="turn">Turn your phone sideways for a larger game.</p>
+<script>
+// A browser that cannot read a sound plays silence. Otherwise the game waits for it forever.
+var audio = null;
+(function () {
+  var Context = window.AudioContext || window.webkitAudioContext;
+  if (!Context) return;
+  var decode = Context.prototype.decodeAudioData;
+  Context.prototype.decodeAudioData = function (data, done) {
+    audio = this;
+    var decoding = decode.call(audio, data, done, function (error) {
+      console.warn("A sound cannot be played", error);
+      done(audio.createBuffer(1, 1, 22050));
+    });
+    if (decoding) decoding.catch(function () {});
+  };
+})();
+// No music from a page that nobody sees. The game pauses by itself.
+document.addEventListener("visibilitychange", function () {
+  if (audio) document.hidden ? audio.suspend() : audio.resume();
+});
+</script>
 <!-- The bundle assigns this name without declaring it, which stops it with an error. -->
 <script>var register_plugin;</script>
 <!-- From macroquad 0.4.16 (MIT or Apache-2.0). Update it together with the crate. -->

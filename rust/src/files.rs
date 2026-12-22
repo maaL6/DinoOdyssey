@@ -10,7 +10,7 @@ pub const TUBES: [&str; SKINS + 1] = ["all_closed", "1_open", "2_open", "3_open"
 /// The city, the first zone, has the original layer instead.
 pub const ZONE_BACKGROUNDS: [&str; ZONES - 1] = ["greenhouse", "frozen", "reactor"];
 
-const SOUNDS: [&str; 11] = [
+pub const SOUNDS: [&str; 11] = [
     "loop.ogg",
     "menu_audio.ogg",
     "mouse_click.ogg",

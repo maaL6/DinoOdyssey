@@ -545,6 +545,34 @@ fn a_short_tap_clears_a_bottle_but_not_a_plant() {
     assert!(jump_over(ObstacleKind::Plant, PLANT_WIDTH, PLANT_HEIGHT, 20));
 }
 
+/// Holds the jump key for some ticks, as the game does, and counts the jumps.
+fn jumps_when_held_for(ticks: u32) -> usize {
+    let mut world = World::new(1);
+    world.press_jump();
+    let mut jumps = 0;
+    for tick in 0..90 {
+        if tick < ticks {
+            world.hold_jump();
+        } else {
+            world.release_jump();
+        }
+        jumps += world.tick().iter().filter(|event| **event == Event::Jump).count();
+    }
+    jumps
+}
+
+#[test]
+fn letting_go_just_before_landing_does_not_jump_again() {
+    for ticks in 1..=55 {
+        assert_eq!(jumps_when_held_for(ticks), 1, "held for {ticks} ticks");
+    }
+}
+
+#[test]
+fn holding_the_key_jumps_again_on_landing() {
+    assert_eq!(jumps_when_held_for(70), 2);
+}
+
 // --- zones -------------------------------------------------------------------------------
 
 /// The kinds of obstacles that reach the player in each zone of the first lap.
@@ -552,7 +580,8 @@ fn kinds_by_zone() -> [Vec<ObstacleKind>; ZONES] {
     let mut kinds: [Vec<ObstacleKind>; ZONES] = Default::default();
     for seed in 1..=10 {
         let mut world = World::new(seed);
-        for _ in 0..ZONES as u32 * ZONE_TICKS {
+        // The last tick would already belong to the second lap.
+        for _ in 1..ZONES as u32 * ZONE_TICKS {
             world.tick();
             keep_alive(&mut world);
             for obstacle in world.obstacles.iter().filter(|o| o.area.x < world.player.x) {
@@ -780,5 +809,32 @@ fn the_level_does_not_depend_on_what_the_player_does() {
         assert_eq!(quiet.platforms, busy.platforms);
         let ahead = |world: &World| world.keys.iter().filter(|key| key.x > 700.0).count();
         assert_eq!(ahead(&quiet), ahead(&busy));
+    }
+}
+
+#[test]
+fn obstacles_do_not_become_rarer_as_the_game_speeds_up() {
+    // Obstacles that arrive closer than this are cleared with a single jump.
+    const SAME_JUMP: u32 = 45;
+    let mut groups = [0; 7];
+    for seed in 1..=40 {
+        let mut world = World::new(seed);
+        let mut last_arrival = 0;
+        for tick in 0..7 * MINUTE {
+            let ahead = |world: &World| world.obstacles.iter().filter(|o| o.area.x >= world.player.x).count();
+            let before = ahead(&world);
+            world.tick();
+            keep_alive(&mut world);
+            // They only leave this count by reaching the player: new ones appear off screen.
+            if ahead(&world) < before {
+                if tick - last_arrival > SAME_JUMP {
+                    groups[(tick / MINUTE) as usize] += 1;
+                }
+                last_arrival = tick;
+            }
+        }
+    }
+    for minute in 2..groups.len() {
+        assert!(groups[minute] * 100 >= groups[1] * 95, "minute {minute}: {groups:?}");
     }
 }

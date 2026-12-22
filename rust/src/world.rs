@@ -12,7 +12,6 @@ pub const WORLD_HEIGHT: f32 = 500.0;
 pub const GROUND_LEVEL_HIGH: f32 = 300.0;
 pub const GROUND_LEVEL_LOW: f32 = 400.0;
 pub const PLATFORM_THICKNESS: f32 = 5.0;
-pub const MAX_PLATFORM_LENGTH: f32 = 3200.0;
 
 pub const JUMP_VELOCITY: f32 = -14.0;
 pub const GRAVITY: f32 = 0.5;
@@ -407,6 +406,13 @@ impl World {
         self.jump_held = true;
     }
 
+    /// To call while the key stays down: jumps again after each landing.
+    pub fn hold_jump(&mut self) {
+        if self.on_ground {
+            self.press_jump();
+        }
+    }
+
     /// Letting go of the key early makes the jump shorter.
     pub fn release_jump(&mut self) {
         self.jump_held = false;
@@ -652,7 +658,7 @@ impl World {
         let platform = Platform {
             x: last.right() + gap * self.speed,
             y: if going_up { GROUND_LEVEL_HIGH } else { GROUND_LEVEL_LOW },
-            w: (length * self.speed).min(MAX_PLATFORM_LENGTH),
+            w: length * self.speed,
         };
         self.platforms.push(platform);
         self.fill(platform);
@@ -755,7 +761,11 @@ impl World {
     }
 
     fn ticks_to_player(&self, x: f32) -> f32 {
-        (x - self.player.right()) / self.speed
+        let distance = x - self.player.right();
+        // The game speeds up on the way: what matters is the average speed.
+        let arrival = self.ticks + (distance / self.speed) as u32;
+        let average = (self.speed + self.speed.max(speed_after(arrival))) / 2.0;
+        distance / average
     }
 
     fn place_plant(&mut self, x: f32, ground: f32) -> f32 {

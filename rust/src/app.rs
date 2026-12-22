@@ -3,6 +3,7 @@
 
 use dino_odyssey::progress::{Progress, SKINS};
 use dino_odyssey::story::{Memory, ENDING, STORY};
+use dino_odyssey::world::World;
 use macroquad::miniquad::date;
 use macroquad::prelude::*;
 
@@ -96,7 +97,22 @@ impl App {
     }
 
     pub fn save(&self) {
-        storage::save(&self.progress.to_text());
+        save_with(self.progress.clone());
+    }
+
+    /// Saves the progress as if the run ended now, in case it never ends properly: a browser
+    /// does not tell when the page is closed.
+    pub fn save_during(&self, world: &World) {
+        let mut progress = self.progress.clone();
+        progress.finish_run(world, self.day);
+        save_with(progress);
+    }
+
+    /// Learns what another window saved. Only between two runs: during one, the save already
+    /// counts a part of it.
+    pub fn synchronize(&mut self) {
+        self.progress.merge(&Progress::from_text(&storage::load()));
+        self.save();
     }
 
     async fn run_menu(&mut self) -> Screen {
@@ -109,11 +125,11 @@ impl App {
         const SOUND: Button = Button::small(0.0, 435.0);
         const EFFECTS: Button = Button::small(245.0, 435.0);
 
-        // Everybody changes level at the same time, wherever they live.
-        let today = (date::now() / SECONDS_PER_DAY) as u32;
+        self.synchronize();
         let mut dragging_slider = false;
         loop {
             let view = View::begin(&self.assets.font);
+            let today = today(); // may change while the menu is open
             let mut next = None;
 
             let frame = (get_time() / LABTUBE_FRAME_SECONDS) as usize % LABTUBE_FRAMES;
@@ -410,6 +426,17 @@ impl App {
         }
         clicked
     }
+}
+
+/// Everybody changes level at the same time, wherever they live.
+pub fn today() -> u32 {
+    (date::now() / SECONDS_PER_DAY) as u32
+}
+
+/// Keeps what another window may have saved in the meantime.
+fn save_with(mut progress: Progress) {
+    progress.merge(&Progress::from_text(&storage::load()));
+    storage::save(&progress.to_text());
 }
 
 pub fn quit_requested() -> Option<Screen> {

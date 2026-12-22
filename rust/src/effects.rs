@@ -91,6 +91,10 @@ impl Effects {
         self.shake = SHAKE_SECONDS;
     }
 
+    pub fn stop_shaking(&mut self) {
+        self.shake = 0.0;
+    }
+
     pub fn text(&mut self, text: String, over: &Area, color: Color) {
         let position = vec2(over.x + over.w / 2.0, over.y - 24.0);
         self.texts.push(FloatingText { text, position, color, age: 0.0 });

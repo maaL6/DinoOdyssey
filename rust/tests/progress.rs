@@ -74,7 +74,10 @@ fn a_run_adds_to_the_missions_and_tells_what_it_unlocked() {
     let outcome = progress.finish_run(&finished_world(10.0, 1), None);
     assert_eq!(outcome.unlocked_skins, [1]);
     let outcome = progress.finish_run(&finished_world(10.0, 1), None);
-    assert_eq!(outcome.unlocked_skins, [], "only announced once");
+    assert_eq!(outcome.unlocked_skins, [1], "told again until the player has seen it");
+    progress.announce(&outcome.unlocked_skins);
+    let outcome = progress.finish_run(&finished_world(10.0, 1), None);
+    assert_eq!(outcome.unlocked_skins, []);
 
     let mut world = World::new(1);
     for _ in 0..=ZONE_FOR_SKIN * ZONE_TICKS {
@@ -169,4 +172,76 @@ fn a_run_gives_one_memory_until_the_story_is_complete() {
     let mut complete = Progress { memories: STORY.len() as u32, ..Progress::default() };
     assert_eq!(complete.recover_memory(), None);
     assert!(seconds_until_a_key(&complete, 4) < 60, "keys still give points");
+}
+
+#[test]
+fn two_windows_do_not_erase_what_the_other_one_saved() {
+    let saved = Progress {
+        high_score: 500,
+        memories: 4,
+        ending_seen: 1,
+        machines: 10,
+        furthest_zone: 3,
+        announced_skins: 0b101,
+        hints: 0b1100,
+        volume: 80,
+        daily_day: 100,
+        daily_best: 90,
+        ..Progress::default()
+    };
+    let mut progress = Progress {
+        high_score: 700,
+        memories: 2,
+        machines: 30,
+        furthest_zone: 1,
+        announced_skins: 0b11,
+        hints: 0b11,
+        volume: 20,
+        calm: 1,
+        skin: 1,
+        daily_day: 100,
+        daily_best: 40,
+        ..Progress::default()
+    };
+    progress.merge(&saved);
+    let expected = Progress {
+        high_score: 700,
+        memories: 4,
+        ending_seen: 1,
+        machines: 30,
+        furthest_zone: 3,
+        skin: 1,
+        announced_skins: 0b111,
+        volume: 20, // the settings are those of this window
+        calm: 1,
+        hints: 0b1111,
+        daily_day: 100,
+        daily_best: 90,
+    };
+    assert_eq!(progress, expected);
+}
+
+#[test]
+fn the_latest_daily_level_is_the_one_kept() {
+    let on = |daily_day, daily_best| Progress { daily_day, daily_best, ..Progress::default() };
+    for (mine, saved, kept) in
+        [((8, 50), (9, 10), (9, 10)), ((9, 10), (8, 50), (9, 10)), ((9, 60), (9, 10), (9, 60))]
+    {
+        let mut progress = on(mine.0, mine.1);
+        progress.merge(&on(saved.0, saved.1));
+        assert_eq!((progress.daily_day, progress.daily_best), kept);
+    }
+}
+
+/// The game saves a copy of the progress during a run, in case it never ends properly.
+#[test]
+fn a_run_saved_on_the_way_is_not_counted_twice() {
+    let mut progress = Progress { machines: 5, ..Progress::default() };
+    let mut on_the_way = progress.clone();
+    on_the_way.finish_run(&finished_world(30.0, 2), None);
+    assert_eq!((on_the_way.machines, on_the_way.high_score), (7, 30));
+
+    progress.finish_run(&finished_world(80.0, 3), None);
+    progress.merge(&on_the_way);
+    assert_eq!((progress.machines, progress.high_score), (8, 80));
 }

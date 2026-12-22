@@ -5,7 +5,7 @@ use dino_odyssey::story::{STORY, ZONE_NAMES};
 use dino_odyssey::world::*;
 use macroquad::prelude::*;
 
-use crate::app::{quit_requested, App, Screen, CAN_QUIT, KEY_COLOR, STORY_COLOR, TEXT_COLOR};
+use crate::app::{quit_requested, today, App, Screen, CAN_QUIT, KEY_COLOR, STORY_COLOR, TEXT_COLOR};
 use crate::button::Button;
 use crate::effects::{Effects, GOLD, GREEN};
 use crate::input::Controls;
@@ -15,8 +15,12 @@ const MESSAGE_SECONDS: f32 = 2.5;
 const ZONE_TITLE_SECONDS: f32 = 3.0;
 /// The world stops for an instant when the player is hit.
 const HIT_PAUSE_SECONDS: f32 = 0.09;
-/// Keys pressed in the heat of the run must not start the next one by accident.
+/// Jumping in the heat of the run must not leave the results by accident.
 const GAME_OVER_SECONDS: f64 = 0.6;
+/// After a frame this long, the player was somewhere else: in another tab, for example.
+const AWAY_SECONDS: f32 = 1.0;
+const LONGEST_FRAME_SECONDS: f32 = 0.25;
+const SECONDS_BETWEEN_SAVES: f32 = 2.0;
 /// A jump lasting this long was a full one.
 const FULL_JUMP_TICKS: u32 = 46;
 
@@ -42,6 +46,7 @@ pub struct Run {
     zone_title_seconds: f32,
     hit_pause: f32,
     jumped_at: u32,
+    unsaved_seconds: f32,
 }
 
 impl App {
@@ -49,6 +54,8 @@ impl App {
         const PAUSE: Button = Button::small(744.0, 0.0);
         const TO_MENU: Button = Button::small(370.0, 220.0);
 
+        self.synchronize();
+        self.day = self.day.map(|_| today()); // it may have changed since the last run
         let mut world = match self.day {
             Some(day) => daily_run(day),
             None => self.progress.new_run(macroquad::miniquad::date::now().to_bits()),
@@ -62,8 +69,9 @@ impl App {
         loop {
             let view = View::begin(&self.assets.font);
             let controls = self.input.read(&view);
-            let mut toggle_pause = controls.pause;
-            if !paused {
+            let away = get_frame_time() > AWAY_SECONDS;
+            let mut toggle_pause = controls.pause || (away && !paused);
+            if !paused && !away {
                 self.advance(&mut world, &mut step, controls);
             }
 
@@ -83,16 +91,18 @@ impl App {
             if toggle_pause {
                 paused = !paused;
                 self.audio.pause_music(paused);
+                self.run.effects.stop_shaking();
+                self.save_during(&world);
             }
-            if let Some(screen) = quit_requested().or(next) {
+            if let Some(mut screen) = quit_requested().or(next) {
                 self.run.outcome = self.progress.finish_run(&world, self.day);
-                self.save();
-                if !self.run.outcome.unlocked_skins.is_empty() {
-                    self.audio.effect(&self.assets.unlock);
-                }
+                self.synchronize();
                 self.run.world = Some(world);
+                if screen == Screen::Menu && self.ending_is_due() {
+                    screen = Screen::Ending;
+                }
                 match screen {
-                    Screen::Menu => self.audio.start_music(&self.assets.menu_music),
+                    Screen::Menu | Screen::Ending => self.audio.start_music(&self.assets.menu_music),
                     _ => self.audio.stop_music(),
                 }
                 return screen;
@@ -103,12 +113,14 @@ impl App {
 
     /// Lets the world live for the duration of a frame.
     fn advance(&mut self, world: &mut World, step: &mut FixedStep, controls: Controls) {
-        let seconds = get_frame_time();
+        let seconds = get_frame_time().min(LONGEST_FRAME_SECONDS);
         if controls.jump {
-            world.press_jump(); // holding the key keeps jumping
+            world.press_jump();
+        } else if controls.jump_held {
+            world.hold_jump();
         }
         if !controls.jump_held {
-            world.release_jump();
+            world.release_jump(); // even right after pressing it: a very short tap
         }
         if controls.shoot {
             world.press_shoot();
@@ -129,6 +141,11 @@ impl App {
         run.effects.weather(world.zone(), seconds);
         run.message_seconds -= seconds;
         run.zone_title_seconds -= seconds;
+        run.unsaved_seconds += seconds;
+        if run.unsaved_seconds > SECONDS_BETWEEN_SAVES {
+            run.unsaved_seconds = 0.0;
+            self.save_during(world);
+        }
     }
 
     fn react(&mut self, world: &World, event: Event) {
@@ -298,6 +315,13 @@ impl App {
         let Some(world) = self.run.world.take() else {
             return Screen::Menu;
         };
+        let new_skins = self.run.outcome.unlocked_skins.clone();
+        if !new_skins.is_empty() {
+            self.audio.effect(&self.assets.unlock);
+            self.progress.announce(&new_skins);
+            self.save();
+        }
+
         let start = get_time();
         loop {
             let view = View::begin(&self.assets.font);
@@ -307,7 +331,7 @@ impl App {
             draw_at(&self.assets.game_over, 0.0, 0.0);
             self.draw_results(&view, &world);
 
-            let mut next = None;
+            let mut next = controls.confirm.then_some(Screen::Playing);
             if self.clicked(&view, &AGAIN, &self.assets.again_button) {
                 next = Some(Screen::Playing);
             }
@@ -317,9 +341,7 @@ impl App {
             if self.clicked(&view, &TO_MENU, &self.assets.menu_button) {
                 next = Some(Screen::Menu);
             }
-            if controls.confirm && get_time() - start > GAME_OVER_SECONDS {
-                next = Some(Screen::Playing);
-            }
+            next = next.filter(|_| get_time() - start > GAME_OVER_SECONDS);
             view.end();
 
             if let Some(mut screen) = quit_requested().or(next) {
@@ -357,17 +379,16 @@ impl App {
         small(&details, 126.0, STORY_COLOR);
         small(&format!("Reached: {}", ZONE_NAMES[world.zone()]), 152.0, STORY_COLOR);
 
-        if let Some(memory) = self.run.memory {
+        if self.ending_is_due() {
+            small("Every memory is back. Go on to see where they lead.", 432.0, KEY_COLOR);
+        } else if let Some(memory) = self.run.memory {
             small(&format!("New memory: {}. Read it from the menu.", STORY[memory].title), 432.0, KEY_COLOR);
         }
-        let news =
-            self.run.outcome.unlocked_skins.first().map(|skin| format!("New dino: {}!", SKIN_NAMES[*skin]));
+        let new_skins: Vec<&str> = self.run.outcome.unlocked_skins.iter().map(|s| SKIN_NAMES[*s]).collect();
         let goal =
             (1..SKINS).find(|skin| !self.progress.is_unlocked(*skin)).map(|skin| self.mission_text(skin));
-        if self.ending_is_due() {
-            small("Every memory is back. Go on to see where they lead.", 458.0, KEY_COLOR);
-        } else if let Some(news) = news {
-            small(&news, 458.0, KEY_COLOR);
+        if !new_skins.is_empty() {
+            small(&format!("New dino: {}!", new_skins.join(" and ")), 458.0, KEY_COLOR);
         } else if let Some(goal) = goal {
             small(&format!("Next dino: {goal}"), 458.0, TEXT_COLOR);
         }

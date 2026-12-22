@@ -46,7 +46,11 @@ mod platform {
 
     pub fn save(text: &str) {
         let file = save_file();
-        let written = file.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::write(&file, text));
+        // Replaces the file at once, so that it is complete even if the computer stops.
+        let new_file = file.with_extension("tmp");
+        let folder = file.parent().map_or(Ok(()), fs::create_dir_all);
+        let written =
+            folder.and_then(|()| fs::write(&new_file, text)).and_then(|()| fs::rename(&new_file, &file));
         if let Err(error) = written {
             eprintln!("Can not save progress in {}: {error}", file.display());
         }

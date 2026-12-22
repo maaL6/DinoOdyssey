@@ -105,13 +105,23 @@ impl Scene {
         let ground = self.draw_background(assets, world, behind);
 
         for platform in &world.platforms {
-            let source = Rect::new(0.0, 0.0, platform.w.min(assets.ground.width()), assets.ground.height());
-            let params = DrawTextureParams {
-                source: Some(source),
-                dest_size: Some(vec2(platform.w, 10.0)),
-                ..Default::default()
-            };
-            draw_texture_ex(&assets.ground, platform.x + behind, platform.y, ground, params);
+            // Long platforms repeat the picture, every other time mirrored to hide the joints.
+            let (width, height) = (assets.ground.width(), assets.ground.height());
+            let mut done = 0.0;
+            let mut mirrored = false;
+            while done < platform.w {
+                let part = (platform.w - done).min(width);
+                let source = Rect::new(if mirrored { width - part } else { 0.0 }, 0.0, part, height);
+                let params = DrawTextureParams {
+                    source: Some(source),
+                    dest_size: Some(vec2(part, 10.0)),
+                    flip_x: mirrored,
+                    ..Default::default()
+                };
+                draw_texture_ex(&assets.ground, platform.x + behind + done, platform.y, ground, params);
+                done += part;
+                mirrored = !mirrored;
+            }
         }
 
         for obstacle in &world.obstacles {

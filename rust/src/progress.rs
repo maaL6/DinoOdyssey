@@ -36,6 +36,7 @@ pub struct Progress {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Outcome {
     pub new_record: bool,
+    /// Those the player was not told about yet: see `Progress::announce`.
     pub unlocked_skins: Vec<usize>,
 }
 
@@ -149,11 +150,28 @@ impl Progress {
         self.furthest_zone = self.furthest_zone.max(world.ticks() / ZONE_TICKS);
 
         let is_new = |skin: &usize| self.is_unlocked(*skin) && self.announced_skins & (1 << skin) == 0;
-        let unlocked_skins: Vec<usize> = (0..SKINS).filter(is_new).collect();
-        for skin in &unlocked_skins {
+        Outcome { new_record, unlocked_skins: (0..SKINS).filter(is_new).collect() }
+    }
+
+    /// Adds what was saved since this progress was loaded, for example by another window.
+    /// Nothing gained is ever lost; the settings stay those of this progress.
+    pub fn merge(&mut self, saved: &Progress) {
+        self.high_score = self.high_score.max(saved.high_score);
+        self.memories = self.memories.max(saved.memories);
+        self.ending_seen = self.ending_seen.max(saved.ending_seen);
+        self.machines = self.machines.max(saved.machines);
+        self.furthest_zone = self.furthest_zone.max(saved.furthest_zone);
+        self.announced_skins |= saved.announced_skins;
+        self.hints |= saved.hints;
+        (self.daily_day, self.daily_best) =
+            (self.daily_day, self.daily_best).max((saved.daily_day, saved.daily_best));
+    }
+
+    /// Remembers that the player was told about these new skins.
+    pub fn announce(&mut self, skins: &[usize]) {
+        for skin in skins {
             self.announced_skins |= 1 << skin;
         }
-        Outcome { new_record, unlocked_skins }
     }
 
     /// The best score to beat, on the daily level of `day` or on normal ones.
