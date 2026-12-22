@@ -1,0 +1,4 @@
+# The web version calls functions that the page provides when it loads the game. Recent
+# versions of Rust refuse to link those unless told to.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=--allow-undefined"]

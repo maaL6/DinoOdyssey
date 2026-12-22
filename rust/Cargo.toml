@@ -1,0 +1,20 @@
+[package]
+name = "dino-odyssey"
+version = "2.0.0"
+edition = "2021"
+description = "Endless runner about a baby dinosaur looking for its past"
+publish = false
+
+[dependencies]
+macroquad = { version = "0.4.16", features = ["audio"] }
+
+# Decoding the images and music is very slow without optimisation.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = true
+codegen-units = 1
