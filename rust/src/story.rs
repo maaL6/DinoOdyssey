@@ -4,6 +4,10 @@
 pub const ZONE_NAMES: [&str; crate::world::ZONES] =
     ["The Ruined City", "The Greenhouse", "The Frozen Vault", "The Reactor"];
 
+pub const BOSS_NAME: &str = "The Warden";
+pub const BOSS_DEFEATED: &str = "Order restored: keep him safe.";
+pub const BOSS_LEFT: &str = "The Warden flies away. It will be back.";
+
 /// Shown over the last picture, once every memory is back.
 pub const ENDING: &[&str] = &[
     "Past the last reactor, the snow begins.",

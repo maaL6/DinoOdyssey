@@ -6,6 +6,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 
 use dino_odyssey::files::*;
+use dino_odyssey::world::PowerUpKind;
 use macroquad::audio::{load_sound_from_bytes, Sound};
 use macroquad::miniquad::date;
 use macroquad::prelude::*;
@@ -29,6 +30,18 @@ pub struct Assets {
     pub near_miss: Sound,
     pub zone: Sound,
     pub unlock: Sound,
+    pub slide: Sound,
+    pub roar: Sound,
+    pub shield_up: Sound,
+    pub shield_break: Sound,
+    pub slow_down: Sound,
+    pub amber_taken: Sound,
+    pub bounce: Sound,
+    pub crack: Sound,
+    pub alarm: Sound,
+    pub plasma_shot: Sound,
+    pub boss_hit: Sound,
+    pub victory: Sound,
 
     pub menu: Texture2D,
     pub menu_shade: Texture2D,
@@ -60,6 +73,9 @@ pub struct Assets {
     pub back_button: Texture2D,
     pub touch_jump: Texture2D,
     pub touch_shoot: Texture2D,
+    pub touch_slide: Texture2D,
+    pub touch_roar: Texture2D,
+    pub roar_icon: Texture2D,
     pub lock: Texture2D,
 
     pub background: Vec<Texture2D>,
@@ -71,7 +87,19 @@ pub struct Assets {
     pub plant: Texture2D,
     pub crystal: Texture2D,
     pub drone: Texture2D,
-    pub power_up: Texture2D,
+    pub wire: Texture2D,
+    pub plasma: Texture2D,
+    pub boss: Texture2D,
+    pub mushroom: Texture2D,
+    pub ice: Texture2D,
+    pub hot_air: Texture2D,
+    pub potion: Texture2D,
+    pub shield: Texture2D,
+    pub clock: Texture2D,
+    pub life: Texture2D,
+    pub amber: Texture2D,
+    pub bubble: Texture2D,
+    pub wave: Texture2D,
     pub key: Texture2D,
     pub heart: Texture2D,
     pub spark: Texture2D,
@@ -79,10 +107,21 @@ pub struct Assets {
     pub ending: Texture2D,
     pub dinos: Vec<Texture2D>,
     pub jumping_dinos: Vec<Texture2D>,
+    pub sliding_dinos: Vec<Texture2D>,
     pub bullets: Vec<Texture2D>,
 }
 
 impl Assets {
+    pub fn power_up(&self, kind: PowerUpKind) -> &Texture2D {
+        match kind {
+            PowerUpKind::Potion => &self.potion,
+            PowerUpKind::Shield => &self.shield,
+            PowerUpKind::Clock => &self.clock,
+            PowerUpKind::Heart => &self.life,
+            PowerUpKind::Amber => &self.amber,
+        }
+    }
+
     pub async fn load() -> Result<Self, String> {
         let mut loader = Loader::start().await?;
         let font = load_ttf_font_from_bytes(loader.bytes(FONT)?)
@@ -102,6 +141,18 @@ impl Assets {
             near_miss: loader.sound("near_miss.ogg")?,
             zone: loader.sound("zone.ogg")?,
             unlock: loader.sound("unlock.ogg")?,
+            slide: loader.sound("slide.ogg")?,
+            roar: loader.sound("roar.ogg")?,
+            shield_up: loader.sound("shield.ogg")?,
+            shield_break: loader.sound("shield_break.ogg")?,
+            slow_down: loader.sound("clock.ogg")?,
+            amber_taken: loader.sound("amber.ogg")?,
+            bounce: loader.sound("bounce.ogg")?,
+            crack: loader.sound("crack.ogg")?,
+            alarm: loader.sound("alarm.ogg")?,
+            plasma_shot: loader.sound("plasma.ogg")?,
+            boss_hit: loader.sound("boss_hit.ogg")?,
+            victory: loader.sound("victory.ogg")?,
 
             menu: loader.image("menu/bgg").await?,
             menu_shade: loader.image("menu/trans").await?,
@@ -132,6 +183,9 @@ impl Assets {
             back_button: loader.image("button/back").await?,
             touch_jump: loader.image("button/touch_jump").await?,
             touch_shoot: loader.image("button/touch_shoot").await?,
+            touch_slide: loader.image("button/touch_slide").await?,
+            touch_roar: loader.image("button/touch_roar").await?,
+            roar_icon: loader.image("button/roar").await?,
             lock: loader.image("button/lock").await?,
 
             background: loader.images("elements/background", &LAYERS).await?,
@@ -143,7 +197,19 @@ impl Assets {
             plant: loader.image("elements/plant").await?,
             crystal: loader.image("elements/crystal").await?,
             drone: loader.image("elements/drone").await?,
-            power_up: loader.image("elements/buff").await?,
+            wire: loader.image("elements/wire").await?,
+            plasma: loader.image("elements/plasma").await?,
+            boss: loader.image("elements/boss").await?,
+            mushroom: loader.image("elements/mushroom").await?,
+            ice: loader.image("elements/ice").await?,
+            hot_air: loader.image("elements/hot_air").await?,
+            potion: loader.image("elements/buff").await?,
+            shield: loader.image("elements/shield").await?,
+            clock: loader.image("elements/clock").await?,
+            life: loader.image("elements/life").await?,
+            amber: loader.image("elements/amber").await?,
+            bubble: loader.image("elements/bubble").await?,
+            wave: loader.image("elements/wave").await?,
             key: loader.image("elements/key").await?,
             heart: loader.image("elements/heart").await?,
             spark: loader.image("elements/spark").await?,
@@ -151,6 +217,7 @@ impl Assets {
             ending: loader.image("elements/ending").await?,
             dinos: loader.images("elements/dino_skin", &DINOS).await?,
             jumping_dinos: loader.images("elements/dino_jump", &DINOS).await?,
+            sliding_dinos: loader.images("elements/dino_slide", &DINOS).await?,
             bullets: loader.images("elements/bullet_skin", &BULLETS).await?,
         })
     }

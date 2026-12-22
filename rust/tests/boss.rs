@@ -98,7 +98,7 @@ fn a_low_shot_is_jumped_and_a_high_one_avoided_with_a_slide() {
         [(Aim::Low, Move::ShortJump, Move::Slide), (Aim::High, Move::Slide, Move::ShortJump)]
     {
         let mut world = fight(5);
-        while !world.tick().iter().any(|event| *event == Event::BossShot(aim)) {
+        while !world.tick().contains(&Event::BossShot(aim)) {
             keep_alive(&mut world);
         }
         keep_alive(&mut world);
@@ -188,4 +188,40 @@ fn winning_does_not_change_the_road_after_the_fight() {
         (world.platforms, world.obstacles)
     };
     assert_eq!(road(true), road(false));
+}
+
+#[test]
+fn its_shots_go_where_it_said() {
+    let mut world = fight(5);
+    let mut announced = None;
+    for _ in 0..600 {
+        let events = world.tick();
+        keep_alive(&mut world);
+        if events.iter().any(|event| matches!(event, Event::BossShot(_))) {
+            let shot: Area = world.obstacles.last().unwrap().area;
+            let expected: Area = Option::take(&mut announced).unwrap();
+            assert_eq!((shot.y, shot.h), (expected.y, expected.h));
+        }
+        announced = world.boss.as_ref().and_then(|boss| boss.next_shot()).or(announced);
+    }
+}
+
+#[test]
+fn winning_early_covers_the_rest_of_the_road_with_amber() {
+    let mut world = fight(5);
+    watch(&mut world, 1200, |world| {
+        world.ammo = 5;
+        world.press_shoot();
+    });
+    assert_eq!(world.bosses_defeated, 1);
+    let mut empty = 0;
+    let mut longest = 0;
+    while world.ticks() < LAP_TICKS - 60 {
+        let in_sight = |item: &PowerUp| item.kind == PowerUpKind::Amber && item.area.x < WORLD_WIDTH;
+        empty = if world.power_ups.iter().any(in_sight) { 0 } else { empty + 1 };
+        longest = longest.max(empty);
+        world.tick();
+        keep_alive(&mut world);
+    }
+    assert!(longest < 60, "{longest} ticks without amber");
 }

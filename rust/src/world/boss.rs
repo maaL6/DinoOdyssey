@@ -19,6 +19,8 @@ const PLASMA_SIZE: f32 = 38.0;
 /// Between the ground and a high shot: enough to slide, not to stand.
 const HIGH_SHOT: f32 = 34.0;
 
+const REWARD_STEP: f32 = 56.0;
+
 /// Where a shot goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Aim {
@@ -41,6 +43,19 @@ pub struct Boss {
     next_shot: u32,
     /// Its own, because the fight depends on the player and the rest of the level must not.
     rng: Rng,
+}
+
+impl Boss {
+    /// Where the next shot will appear, once it is known.
+    pub fn next_shot(&self) -> Option<Area> {
+        self.aim.map(|aim| self.shot(aim))
+    }
+
+    fn shot(&self, aim: Aim) -> Area {
+        let above_ground = if aim == Aim::Low { 0.0 } else { HIGH_SHOT };
+        let y = self.ground - PLASMA_SIZE - above_ground;
+        Area::new(self.area.x - PLASMA_SIZE / 2.0, y, PLASMA_SIZE, PLASMA_SIZE)
+    }
 }
 
 impl World {
@@ -76,9 +91,7 @@ impl World {
         if boss.ticks == boss.next_shot {
             boss.next_shot += boss.rng.range(TICKS_BETWEEN_SHOTS);
             if let Some(aim) = boss.aim.take() {
-                let above_ground = if aim == Aim::Low { 0.0 } else { HIGH_SHOT };
-                let y = boss.ground - PLASMA_SIZE - above_ground;
-                let area = Area::new(boss.area.x - PLASMA_SIZE / 2.0, y, PLASMA_SIZE, PLASMA_SIZE);
+                let area = boss.shot(aim);
                 let plasma =
                     Obstacle { own_speed: PLASMA_SPEED, ..Obstacle::new(ObstacleKind::Plasma, area) };
                 self.obstacles.push(plasma);
@@ -116,6 +129,19 @@ impl World {
         }
     }
 
+    /// The sooner the victory, the longer the reward: it goes on until the end of the road.
+    fn cover_road_with_amber(&mut self, from: f32, ground: f32) {
+        let end =
+            self.platforms.iter().find(|p| p.x <= from && p.right() > from).map_or(from, Platform::right);
+        let mut x = from;
+        while x < end {
+            // Waves, with some parts to jump for.
+            let height = 95.0 - 60.0 * ((x - from) * 0.0075).cos();
+            self.place_amber(x, ground - height);
+            x += REWARD_STEP;
+        }
+    }
+
     pub(super) fn hurt_boss(&mut self, damage: u32, events: &mut Vec<Event>) {
         let Some(boss) = &mut self.boss else { return };
         boss.health = boss.health.saturating_sub(damage);
@@ -131,11 +157,7 @@ impl World {
         self.hearts = (self.hearts + 1).min(MAX_HEARTS);
         self.energy = ROAR_ENERGY;
         self.obstacles.retain(|obstacle| obstacle.kind != ObstacleKind::Plasma);
-        for index in 0..REWARD_AMBERS {
-            let x = area.x + index as f32 * 44.0;
-            let height = 60.0 + (index as f32 * 0.35).sin() * 25.0;
-            self.place_amber(x, ground - height);
-        }
+        self.cover_road_with_amber(area.x, ground);
         events.push(Event::BossDefeated(area));
     }
 }

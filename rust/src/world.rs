@@ -70,7 +70,6 @@ pub const BOSS_POINTS: u32 = 1000;
 pub const ROAR_DAMAGE: u32 = 4;
 /// Added to the speed of the ground.
 pub const PLASMA_SPEED: f32 = 2.0;
-const REWARD_AMBERS: u32 = 30;
 
 pub const MAX_HEARTS: u32 = 3;
 pub const INVINCIBLE_TICKS: u32 = 90;
@@ -482,6 +481,10 @@ impl World {
     pub fn is_in_hot_air(&self) -> bool {
         let middle = self.player.x + self.player.w / 2.0;
         self.updrafts.iter().any(|area| area.x <= middle && middle <= area.right())
+    }
+
+    pub fn shots_per_potion(&self) -> u32 {
+        AMMO_PER_POTION + u32::from(self.power == Power::ExtraShot)
     }
 
     /// How fast time goes.
@@ -910,10 +913,7 @@ impl World {
         });
         for kind in taken {
             match kind {
-                PowerUpKind::Potion => {
-                    let shots = AMMO_PER_POTION + u32::from(self.power == Power::ExtraShot);
-                    self.ammo = (self.ammo + shots).min(MAX_AMMO);
-                }
+                PowerUpKind::Potion => self.ammo = (self.ammo + self.shots_per_potion()).min(MAX_AMMO),
                 PowerUpKind::Shield => self.shield = true,
                 PowerUpKind::Clock => self.slow_ticks = SLOW_TICKS,
                 PowerUpKind::Heart if self.hearts < MAX_HEARTS => self.hearts += 1,

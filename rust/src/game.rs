@@ -1,18 +1,18 @@
 //! A run, and the screen that follows it.
 
 use dino_odyssey::progress::{daily_run, Outcome, MACHINES_FOR_SKIN, SKINS};
-use dino_odyssey::story::{STORY, ZONE_NAMES};
+use dino_odyssey::story::{BOSS_DEFEATED, BOSS_LEFT, BOSS_NAME, STORY, ZONE_NAMES};
 use dino_odyssey::world::*;
 use macroquad::prelude::*;
 
 use crate::app::{quit_requested, today, App, Screen, CAN_QUIT, KEY_COLOR, STORY_COLOR, TEXT_COLOR};
 use crate::button::Button;
-use crate::effects::{Effects, GOLD, GREEN};
+use crate::effects::{Effects, BLUE, GOLD, GREEN, PINK, RED, VIOLET};
 use crate::input::Controls;
 use crate::view::{draw_at, draw_frame, draw_in, View, FONT_SIZE, SMALL_FONT_SIZE, WIDTH};
 
 const MESSAGE_SECONDS: f32 = 2.5;
-const ZONE_TITLE_SECONDS: f32 = 3.0;
+const TITLE_SECONDS: f32 = 3.0;
 /// The world stops for an instant when the player is hit.
 const HIT_PAUSE_SECONDS: f32 = 0.09;
 /// Jumping in the heat of the run must not leave the results by accident.
@@ -31,6 +31,11 @@ enum Hint {
     HoldJump = 0b10,
     Shoot = 0b100,
     Key = 0b1000,
+    Slide = 0b1_0000,
+    Roar = 0b10_0000,
+    Ride = 0b100_0000,
+    Ice = 0b1000_0000,
+    Warden = 0b1_0000_0000,
 }
 
 /// What a run shows besides the world itself.
@@ -43,10 +48,24 @@ pub struct Run {
     pub memory: Option<usize>,
     message: String,
     message_seconds: f32,
-    zone_title_seconds: f32,
+    title: &'static str,
+    title_seconds: f32,
     hit_pause: f32,
     jumped_at: u32,
+    exploded_at: u32,
     unsaved_seconds: f32,
+}
+
+impl Run {
+    fn show_title(&mut self, title: &'static str) {
+        self.title = title;
+        self.title_seconds = TITLE_SECONDS;
+    }
+
+    fn show_message(&mut self, message: impl Into<String>) {
+        self.message = message.into();
+        self.message_seconds = MESSAGE_SECONDS;
+    }
 }
 
 impl App {
@@ -60,7 +79,8 @@ impl App {
             Some(day) => daily_run(day),
             None => self.progress.new_run(macroquad::miniquad::date::now().to_bits()),
         };
-        self.run = Run { zone_title_seconds: ZONE_TITLE_SECONDS, ..Default::default() };
+        self.run = Run::default();
+        self.run.show_title(ZONE_NAMES[0]);
         self.audio.start_music(&self.assets.game_music);
         self.input.wait_for_release();
 
@@ -68,7 +88,8 @@ impl App {
         let mut paused = false;
         loop {
             let view = View::begin(&self.assets.font);
-            let controls = self.input.read(&view);
+            let can_roar = world.energy == ROAR_ENERGY;
+            let controls = self.input.read(&view, can_roar);
             let away = get_frame_time() > AWAY_SECONDS;
             let mut toggle_pause = controls.pause || (away && !paused);
             if !paused && !away {
@@ -79,7 +100,7 @@ impl App {
             self.draw_world(&view, &world, step.alpha());
             self.draw_hud(&view, &world);
             self.draw_messages(&view, &world);
-            self.input.draw(&self.assets, controls, world.ammo > 0);
+            self.input.draw(&self.assets, controls, world.ammo > 0, can_roar);
 
             let pause_image = if paused { &self.assets.continue_button } else { &self.assets.pause_button };
             toggle_pause |= self.clicked(&view, &PAUSE, pause_image);
@@ -122,14 +143,25 @@ impl App {
         if !controls.jump_held {
             world.release_jump(); // even right after pressing it: a very short tap
         }
+        if controls.slide {
+            world.press_down();
+        }
+        if !controls.slide_held {
+            world.release_down();
+        }
         if controls.shoot {
             world.press_shoot();
         }
+        if controls.roar {
+            world.press_roar();
+        }
 
+        // The things in the world slow down with it, but not the messages.
+        let world_seconds = seconds * world.time_scale();
         let before = world.distance;
         self.run.hit_pause = (self.run.hit_pause - seconds).max(0.0);
         if self.run.hit_pause == 0.0 {
-            for _ in 0..step.advance(f64::from(seconds)) {
+            for _ in 0..step.advance(f64::from(world_seconds)) {
                 for event in world.tick() {
                     self.react(world, event);
                 }
@@ -137,10 +169,10 @@ impl App {
         }
 
         let run = &mut self.run;
-        run.effects.update(seconds, (world.distance - before) as f32);
-        run.effects.weather(world.zone(), seconds);
+        run.effects.update(world_seconds, (world.distance - before) as f32);
+        run.effects.weather(world.zone(), world_seconds);
         run.message_seconds -= seconds;
-        run.zone_title_seconds -= seconds;
+        run.title_seconds -= seconds;
         run.unsaved_seconds += seconds;
         if run.unsaved_seconds > SECONDS_BETWEEN_SAVES {
             run.unsaved_seconds = 0.0;
@@ -175,14 +207,65 @@ impl App {
                 self.audio.effect(&self.assets.shoot);
                 self.learn(Hint::Shoot);
             }
-            Event::Slide | Event::Roar | Event::ShieldBroken | Event::Bounce | Event::Ride => {}
-            Event::IceCracked(_) | Event::IceBroken(_) => {}
-            Event::BossArrived | Event::BossLeft | Event::BossShot(_) => {}
-            Event::BossHit(_) | Event::BossDefeated(_) => {}
-            Event::PowerUp(_) => {
-                effects.sparkle(&world.player, GREEN);
-                effects.text(format!("+{AMMO_PER_POTION} shots"), &world.player, GREEN);
-                self.audio.effect(&self.assets.buff);
+            Event::Slide => {
+                effects.dust(&world.player, 7);
+                self.audio.effect(&self.assets.slide);
+                self.learn(Hint::Slide);
+            }
+            Event::Roar => {
+                effects.wave(&world.player);
+                if !calm {
+                    effects.shake();
+                }
+                self.audio.effect(&self.assets.roar);
+                self.learn(Hint::Roar);
+            }
+            Event::PowerUp(kind) => self.take_power_up(world, kind),
+            Event::ShieldBroken => {
+                effects.shards(&world.player);
+                if !calm {
+                    effects.flash(BLUE);
+                }
+                self.audio.effect(&self.assets.shield_break);
+            }
+            Event::Bounce => {
+                effects.dust(&world.player, 8);
+                effects.sparkle(&world.player, PINK);
+                self.audio.effect(&self.assets.bounce);
+            }
+            Event::Ride => {
+                self.audio.effect(&self.assets.slide);
+                self.learn(Hint::Ride);
+            }
+            Event::IceCracked(_) => self.audio.effect(&self.assets.crack),
+            Event::IceBroken(area) => {
+                effects.shards(&area);
+                self.audio.effect(&self.assets.crack);
+                self.learn(Hint::Ice);
+            }
+            Event::BossArrived => {
+                self.run.show_title(BOSS_NAME);
+                self.audio.effect(&self.assets.alarm);
+            }
+            Event::BossShot(_) => self.audio.effect(&self.assets.plasma_shot),
+            Event::BossHit(area) => {
+                effects.sparks(&area);
+                self.audio.effect(&self.assets.boss_hit);
+            }
+            Event::BossDefeated(area) => {
+                effects.big_explosion(&area);
+                effects.text(format!("+{BOSS_POINTS}"), &area, GOLD);
+                if !calm {
+                    effects.shake();
+                }
+                self.audio.effect(&self.assets.explosion);
+                self.audio.effect(&self.assets.victory);
+                self.run.show_message(BOSS_DEFEATED);
+                self.learn(Hint::Warden);
+            }
+            Event::BossLeft => {
+                self.run.show_message(BOSS_LEFT);
+                self.learn(Hint::Warden);
             }
             Event::Key => {
                 effects.sparkle(&world.player, GOLD);
@@ -191,8 +274,9 @@ impl App {
                 self.take_key(world);
             }
             Event::Hurt => {
-                if !calm {
+                if !calm && !world.dead {
                     effects.shake();
+                    effects.flash(RED);
                     self.run.hit_pause = HIT_PAUSE_SECONDS;
                 }
                 self.audio.effect(&self.assets.lose);
@@ -201,18 +285,40 @@ impl App {
             Event::Destroyed { area, points } => {
                 effects.explosion(&area);
                 effects.text(multiplied(points), &area, GOLD);
-                self.audio.effect(&self.assets.explosion);
+                // A roar destroys many things at once: one sound is loud enough.
+                if self.run.exploded_at != world.ticks() {
+                    self.run.exploded_at = world.ticks();
+                    self.audio.effect(&self.assets.explosion);
+                }
             }
             Event::NearMiss { area, points } => {
                 effects.text(format!("Close! {}", multiplied(points)), &area, STORY_COLOR);
                 self.audio.effect(&self.assets.near_miss);
             }
             Event::CrystalLanded(area) => effects.splinters(&area),
-            Event::ZoneEntered(_) => {
-                self.run.zone_title_seconds = ZONE_TITLE_SECONDS;
+            Event::ZoneEntered(zone) => {
+                self.run.show_title(ZONE_NAMES[zone]);
                 self.audio.effect(&self.assets.zone);
             }
         }
+    }
+
+    fn take_power_up(&mut self, world: &World, kind: PowerUpKind) {
+        let (assets, effects) = (&self.assets, &mut self.run.effects);
+        let (text, color, sound) = match kind {
+            PowerUpKind::Amber => {
+                effects.amber(&world.player);
+                self.audio.effect(&assets.amber_taken);
+                return;
+            }
+            PowerUpKind::Potion => (format!("+{} shots", world.shots_per_potion()), GREEN, &assets.buff),
+            PowerUpKind::Shield => ("Shield!".to_owned(), BLUE, &assets.shield_up),
+            PowerUpKind::Clock => ("Time slows down".to_owned(), VIOLET, &assets.slow_down),
+            PowerUpKind::Heart => ("Heart!".to_owned(), PINK, &assets.shield_up),
+        };
+        effects.sparkle(&world.player, color);
+        effects.text(text, &world.player, color);
+        self.audio.effect(sound);
     }
 
     /// Unlocks the next piece of the story. It is saved at once, so that a memory is kept
@@ -223,8 +329,7 @@ impl App {
             self.save();
             self.run.memory = memory;
             let title = STORY[index].title;
-            self.run.message = format!("Memory {}/{} recovered: {title}", index + 1, STORY.len());
-            self.run.message_seconds = MESSAGE_SECONDS;
+            self.run.show_message(format!("Memory {}/{} recovered: {title}", index + 1, STORY.len()));
         } else {
             self.run.effects.text(format!("+{KEY_POINTS}"), &world.player, GOLD);
         }
@@ -239,28 +344,37 @@ impl App {
 
     fn hint(&self, world: &World) -> Option<&'static str> {
         let unknown = |hint: Hint| self.progress.hints & hint as u32 == 0;
+        let ahead = |x: f32| x > world.player.x && x < WIDTH;
+        let wire = world.obstacles.iter().any(|o| o.kind == ObstacleKind::Wire && ahead(o.area.x));
+        let ice = world.platforms.iter().any(|p| p.kind == PlatformKind::Ice && p.x < WIDTH);
         let key_in_sight = world.keys.iter().any(|key| key.x < WIDTH);
-        let texts = if self.input.touch {
-            ["Tap to jump", "Keep touching to jump higher", "Tap on the right to shoot"]
-        } else {
-            ["Press SPACE to jump", "Hold SPACE to jump higher", "Press M to shoot"]
-        };
-        if unknown(Hint::Jump) {
-            Some(texts[0])
-        } else if unknown(Hint::Key) && key_in_sight {
-            Some("Jump for the golden key!")
-        } else if unknown(Hint::Shoot) && world.ammo > 0 {
-            Some(texts[2])
-        } else if unknown(Hint::HoldJump) {
-            Some(texts[1])
-        } else {
-            None
-        }
+        let aimed = world.boss.as_ref().and_then(|boss| boss.aim);
+
+        // In order: what is needed at once comes before what only helps.
+        let hints = [
+            (Hint::Jump, true, "Press SPACE to jump", "Tap to jump"),
+            (Hint::Warden, aimed == Some(Aim::Low), "Low shot: jump!", "Low shot: jump!"),
+            (Hint::Warden, aimed == Some(Aim::High), "High shot: slide!", "High shot: slide!"),
+            (Hint::Slide, wire, "Press DOWN to slide under the wire", "Touch the bottom left to slide"),
+            (
+                Hint::Ride,
+                world.updrafts.iter().any(|area| area.x < WIDTH),
+                "Hold SPACE to rise in the hot air",
+                "Keep touching to rise in the hot air",
+            ),
+            (Hint::Ice, ice, "Thin ice: jump before it breaks!", "Thin ice: jump before it breaks!"),
+            (Hint::Key, key_in_sight, "Jump for the golden key!", "Jump for the golden key!"),
+            (Hint::Roar, world.energy == ROAR_ENERGY, "Press N to roar!", "Touch the right side to roar!"),
+            (Hint::Shoot, world.ammo > 0, "Press M to shoot", "Tap on the bottom right to shoot"),
+            (Hint::HoldJump, true, "Hold SPACE to jump higher", "Keep touching to jump higher"),
+        ];
+        let useful = hints.into_iter().find(|(hint, useful, ..)| *useful && unknown(*hint));
+        useful.map(|(_, _, with_keys, with_touch)| if self.input.touch { with_touch } else { with_keys })
     }
 
     fn draw_world(&self, view: &View, world: &World, alpha: f32) {
         view.look_at(self.run.effects.shake_offset());
-        self.scene.draw(&self.assets, world, alpha, self.progress.skin as usize, self.progress.calm != 0);
+        self.scene.draw(&self.assets, world, alpha, self.progress.skin as usize);
         self.run.effects.draw(view, &self.assets);
         view.look_at(Vec2::ZERO);
     }
@@ -271,6 +385,19 @@ impl App {
 
         let heart = Rect::new(20.0, 425.0, 140.0, 60.0);
         draw_frame(&assets.heart, world.hearts as usize, MAX_HEARTS as usize + 1, heart);
+
+        self.draw_energy(view, world);
+        if let Some(boss) = &world.boss {
+            let bar = Rect::new(440.0, 468.0, 340.0, 12.0);
+            let left = boss.health as f32 / boss.full_health as f32;
+            view.text(BOSS_NAME, bar.x, 440.0, font, SMALL_FONT_SIZE, PINK);
+            draw_bar(bar, left, RED);
+        }
+        if world.slow_ticks > 0 {
+            draw_in(&assets.clock, Rect::new(20.0, 95.0, 80.0, 80.0));
+            let left = world.slow_ticks as f32 / SLOW_TICKS as f32;
+            draw_bar(Rect::new(100.0, 132.0, 90.0, 8.0), left, VIOLET);
+        }
 
         draw_at(&assets.bullets[self.progress.skin as usize], 20.0, 15.0);
         view.text(&world.ammo.to_string(), 100.0, 15.0, font, FONT_SIZE, TEXT_COLOR);
@@ -293,16 +420,29 @@ impl App {
         }
     }
 
+    /// How soon the player can roar.
+    fn draw_energy(&self, view: &View, world: &World) {
+        let ready = world.energy == ROAR_ENERGY;
+        let pulse = 0.7 + 0.3 * (get_time() * 7.0).sin() as f32;
+        draw_frame(&self.assets.roar_icon, usize::from(ready), 2, Rect::new(160.0, 425.0, 60.0, 60.0));
+        let color = if ready { Color { a: pulse, ..GOLD } } else { PINK };
+        draw_bar(Rect::new(215.0, 450.0, 110.0, 10.0), world.energy as f32 / ROAR_ENERGY as f32, color);
+        if ready {
+            let text = if self.input.touch { "roar!" } else { "N: roar!" };
+            view.text(text, 335.0, 442.0, &self.assets.font, SMALL_FONT_SIZE, color);
+        }
+    }
+
     fn draw_messages(&self, view: &View, world: &World) {
         let run = &self.run;
         let font = &self.assets.font;
         if run.message_seconds > 0.0 {
             view.text_centered(&run.message, 95.0, font, SMALL_FONT_SIZE, KEY_COLOR);
         }
-        if run.zone_title_seconds > 0.0 {
-            let opacity = run.zone_title_seconds.min(1.0);
+        if run.title_seconds > 0.0 {
+            let opacity = run.title_seconds.min(1.0);
             let color = Color { a: opacity, ..STORY_COLOR };
-            view.text_centered(ZONE_NAMES[world.zone()], 130.0, font, FONT_SIZE, color);
+            view.text_centered(run.title, 130.0, font, FONT_SIZE, color);
         }
         if let Some(hint) = self.hint(world) {
             let width = view.text_width(hint, font, SMALL_FONT_SIZE) + 40.0;
@@ -329,7 +469,7 @@ impl App {
         let start = get_time();
         loop {
             let view = View::begin(&self.assets.font);
-            let controls = self.input.read(&view);
+            let controls = self.input.read(&view, false);
             self.run.effects.update(get_frame_time(), 0.0);
             self.draw_world(&view, &world, 1.0);
             draw_at(&self.assets.game_over, 0.0, 0.0);
@@ -381,7 +521,11 @@ impl App {
             world.best_combo.max(1)
         );
         small(&details, 126.0, STORY_COLOR);
-        small(&format!("Reached: {}", ZONE_NAMES[world.zone()]), 152.0, STORY_COLOR);
+        let mut reached = format!("Reached: {}", ZONE_NAMES[world.zone()]);
+        if world.bosses_defeated > 0 {
+            reached += &format!("    Wardens defeated: {}", world.bosses_defeated);
+        }
+        small(&reached, 152.0, STORY_COLOR);
 
         if self.ending_is_due() {
             small("Every memory is back. Go on to see where they lead.", 432.0, KEY_COLOR);
@@ -414,4 +558,18 @@ impl App {
     }
 }
 
-const SKIN_NAMES: [&str; SKINS] = ["Violet", "Rose", "Azure", "Arcane"];
+fn draw_bar(area: Rect, filled: f32, color: Color) {
+    let frame = Color::new(0.08, 0.04, 0.16, 0.75);
+    draw_rectangle(area.x - 2.0, area.y - 2.0, area.w + 4.0, area.h + 4.0, frame);
+    draw_rectangle(area.x, area.y, area.w * filled.clamp(0.0, 1.0), area.h, color);
+}
+
+pub const SKIN_NAMES: [&str; SKINS] = ["Violet", "Rose", "Azure", "Arcane"];
+
+/// Shown in the skin selector, after the name.
+pub const SKIN_POWER_TEXTS: [&str; SKINS] = [
+    "starts with its voice half ready",
+    "gets one more shot from each potion",
+    "falls slowly while jump is held",
+    "attracts the things around",
+];

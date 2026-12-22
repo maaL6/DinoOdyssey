@@ -292,6 +292,263 @@ def draw_drone():
     save(side_by_side([frame(1.0), frame(0.62)]), "elements/drone")
 
 
+def draw_wire():
+    """A broken cable with sparks at its end. Two pictures; the game cuts the top to size."""
+
+    def frame(sparks):
+        c = Canvas(90, 520, 3)
+        cable = curve([(47, -30), (43, 90), (50, 210), (42, 330), (46, 430), (45, 470)], closed=False)
+        c.line(cable, 15, "#2c1b4a")
+        c.line(cable, 10, "#6d5aa6")
+        c.line([(x - 2.6, y) for x, y in cable], 2.4, "#c9bdf0", 0.8)
+        for y in range(30, 440, 58):
+            c.body([(37, y), (55, y - 3), (55, y + 6), (37, y + 9)], "#ffb7cf", "#ff6a9c", "#5c2348", 1.6, 0.4)
+        c.body(curve([(34, 452), (56, 452), (58, 474), (45, 480), (32, 474)]), "#a59bcb", "#75699f", "#40306e", 3, 0.8)
+        for points in ([(39, 476), (34, 488), (37, 498)], [(45, 478), (47, 492), (44, 503)], [(51, 476), (57, 487), (55, 497)]):
+            c.line(curve(points, closed=False), 4.4, "#7a3a20")
+            c.line(curve(points, closed=False), 2.4, "#ffc27a")
+        for points in sparks:
+            c.line(points, 4.6, "#38d8ff", 0.75)
+            c.line(points, 2, "#f2ffff")
+        c.glow("#59dcff", 8, 0.7)
+        return c.image()
+
+    first = [[(37, 498), (24, 492), (28, 504), (14, 508)], [(55, 497), (68, 502), (64, 490), (78, 494)], [(44, 503), (50, 510), (42, 514)]]
+    second = [[(37, 498), (30, 509), (24, 502), (20, 514)], [(55, 497), (62, 509), (70, 505), (74, 514)], [(44, 480), (28, 474), (30, 464), (18, 460)]]
+    save(side_by_side([frame(first), frame(second)]), "elements/wire")
+
+
+def draw_mushroom():
+    """It throws the dino into the air. Two pictures: at rest, then squashed."""
+
+    def frame(squash):
+        c = Canvas(120, 100)
+        top, brim, half = 22 + squash, 56 + squash * 0.7, 38 + squash * 0.45
+        line = "#7a2f7c"
+        c.body(curve([(49, brim - 4), (71, brim - 4), (74, 84), (80, 91), (40, 91), (46, 84)]), "#fff0dc", "#e0b8d8", line, 3, 0.4)
+        cap = curve([(60 - half, brim), (60 - half * 0.86, top + 14), (60 - half * 0.3, top), (60 + half * 0.3, top), (60 + half * 0.86, top + 14), (60 + half, brim), (60 + half * 0.4, brim + 6), (60 - half * 0.4, brim + 6)])
+        mask = c.body(cap, "#ff9ad2", "#d04a9e", line, 3.4, 0.5)
+        for x, y, rx, ry in ((-0.5, 0.52, 7, 6), (0.08, 0.3, 9, 7), (0.6, 0.6, 6.5, 6), (-0.08, 0.84, 5, 3.5), (0.32, 0.86, 3.6, 2.8)):
+            c.paint(c.mask(ellipse(60 + half * x, top + (brim - top) * y, rx, ry)) & mask, color("#7dffe0"))
+            c.paint(c.mask(ellipse(60 + half * x - 1.6, top + (brim - top) * y - 1.4, rx * 0.4, ry * 0.4)) & mask, color("#ffffff"), 0.85)
+        c.line(curve([(60 - half * 0.72, top + 15), (60 - half * 0.4, top + 6), (60 - half * 0.02, top + 4)], closed=False), 3.6, "#ffffff", 0.95, taper=True)
+        c.line(curve([(52, 66 + squash * 0.4), (53, 74), (50, 82)], closed=False), 2.4, "#ffffff", 0.8, taper=True)
+        for x, y in ((33, 88), (88, 88)):
+            c.line(curve([(x, 92), (x - 2, y - 4), (x - 6, y - 9)], closed=False), 3, "#2f9c86")
+            c.line(curve([(x + 3, 92), (x + 5, y - 3), (x + 10, y - 7)], closed=False), 3, "#7fdc9a")
+        c.glow("#6fffd6", 8, 0.6)
+        return c.image()
+
+    save(side_by_side([frame(0), frame(15)]), "elements/mushroom")
+
+
+def draw_ice():
+    """A piece of road made of ice: whole, then cracked. The game stretches it."""
+
+    def frame(cracked):
+        c = Canvas(480, 64, 3)
+        lower = [(478, 26), (452, 40), (430, 32), (398, 50), (372, 34), (336, 44), (300, 33), (262, 54), (226, 35), (190, 45), (150, 33), (118, 48), (84, 34), (50, 42), (24, 32), (2, 26)]
+        mask = c.body([(2, 12), (478, 12)] + lower, "#dcfaff", "#4f9ade", "#2f5fae", 2, 0.5)
+        c.paint(c.mask(box(2, 11, 476, 5)) & mask, color("#ffffff"), 0.9)
+        for x in range(20, 470, 62):
+            c.line([(x, 20), (x + 20, 20)], 2.4, "#ffffff", 0.75, taper=True)
+        if cracked:
+            local = np.random.default_rng(4)
+            for x in range(26, 470, 38):
+                points = [(x, 11)]
+                for step in range(4):
+                    points.append((points[-1][0] + local.uniform(-13, 13), points[-1][1] + local.uniform(5, 9)))
+                c.line(points, 3.6, "#17305e")
+                c.line([points[2], (points[2][0] + local.uniform(8, 16), points[2][1] + local.uniform(-4, 5))], 2.2, "#17305e")
+                c.line([(a - 1.6, b) for a, b in points], 1.1, "#ffffff", 0.9)
+        c.glow("#8fe4ff", 5, 0.5)
+        return c.image()
+
+    save(side_by_side([frame(False), frame(True)]), "elements/ice")
+
+
+def draw_hot_air():
+    """Rising streaks of heat, that join with themselves both ways."""
+    width, height = 200, 500
+    y, x = np.mgrid[0:height, 0:width].astype(float)
+    light = np.zeros((height, width))
+    for _ in range(26):
+        cx, cy = rng.uniform(0, width), rng.uniform(0, height)
+        length, half, sway = rng.uniform(50, 130), rng.uniform(1.6, 5.5), rng.uniform(3, 9)
+        dy = (y - cy + height / 2) % height - height / 2
+        path = cx + sway * np.sin(2 * np.pi * (y / height * 3) + cx)
+        dx = (x - path + width / 2) % width - width / 2
+        light += np.exp(-((dx / half) ** 2)) * np.exp(-((dy / length) ** 2) * 2.4) * rng.uniform(0.35, 1)
+    light = np.clip(light, 0, 1)[..., None]
+    tint = color("#ff7a3c") * (1 - light) + color("#fff0b4") * light
+    save(Image.fromarray(np.dstack([tint, light[..., 0] * 215]).clip(0, 255).astype("uint8")), "elements/hot_air")
+
+
+# --- power-ups -----------------------------------------------------------------------------
+
+
+def draw_power_ups():
+    c = Canvas(120, 120)
+    shape = curve([(60, 27), (72, 33), (88, 35), (89, 56), (80, 77), (60, 93), (40, 77), (31, 56), (32, 35), (48, 33)])
+    mask = c.body(shape, "#b4f4ff", "#3d8fe0", "#2a5cae", 4, 0.6)
+    c.paint(c.mask([(60, 20), (100, 20), (100, 100), (60, 100)]) & mask, color("#1f62b8"), 0.32)
+    c.body(curve([(60, 42), (68, 47), (76, 48), (75, 60), (60, 78), (45, 60), (44, 48), (52, 47)]), "#ffffff", "#9fe6ff", "#2f72c4", 2.4, 0.3)
+    c.line(curve([(38, 41), (37, 54), (43, 69)], closed=False), 4.4, "#ffffff", 0.95, taper=True)
+    c.paint(c.mask(ellipse(49, 38, 2.4, 2)), color("#ffffff"))
+    c.glow("#6fd0ff", 10, 0.72)
+    save(c.image(), "elements/shield")
+
+    c = Canvas(120, 120)
+    line = "#5b3f96"
+    c.body(ellipse(60, 27, 8, 7), "#ffe9b0", "#e0a84a", "#8a5a24", 2.4, 0.4)
+    c.paint(c.mask(ellipse(60, 26, 3.6, 3)), color("#4a3370"))
+    for x, angle in ((36, -40), (84, 40)):
+        c.body(ellipse(x, 38, 11, 7, angle), "#ffe9b0", "#e0a84a", "#8a5a24", 2.6, 0.5)
+    c.body(ellipse(60, 64, 31, 31), "#d8c2ff", "#8a68d0", line, 4, 0.8)
+    c.body(ellipse(60, 64, 22, 22), "#fffbea", "#e6dcff", line, 2, 0.15)
+    for a in np.arange(12) * np.pi / 6:
+        r = 17.5
+        c.paint(c.mask(ellipse(60 + r * np.cos(a), 64 + r * np.sin(a), 1.7, 1.7)), color(line), 0.9)
+    c.line([(60, 64), (60, 50)], 3.6, "#c2307a")
+    c.line([(60, 64), (69, 69)], 3.6, "#c2307a")
+    c.paint(c.mask(ellipse(60, 64, 3, 3)), color(line))
+    c.line(curve([(35, 57), (40, 46), (50, 38.5)], closed=False), 4, "#ffffff", 0.95, taper=True)
+    c.glow("#c49aff", 10, 0.72)
+    save(c.image(), "elements/clock")
+
+    c = Canvas(120, 120)
+    heart = curve([(60, 46), (70, 32), (87, 34), (92, 51), (80, 71), (60, 91), (40, 71), (28, 51), (33, 34), (50, 32)])
+    mask = c.body(heart, "#ff9cc8", "#e8327c", "#94184e", 4, 0.55)
+    shade = c.mask(curve([(92, 48), (82, 66), (62, 82), (60, 91), (84, 74), (98, 54)]))
+    c.paint(shade & mask, color("#a81458"), 0.45)
+    c.line(curve([(36, 53), (37, 43), (46, 38)], closed=False), 5.4, "#ffffff", 0.95, taper=True)
+    c.paint(c.mask(ellipse(40, 61, 2.6, 3.2)), color("#ffffff"), 0.95)
+    c.glow("#ff5a9e", 10, 0.75)
+    save(c.image(), "elements/life")
+
+    c = Canvas(64, 64)
+    gem = curve([(32, 13), (45, 18), (50, 32), (44, 46), (31, 51), (19, 45), (14, 31), (20, 18)])
+    mask = c.body(gem, "#ffe08a", "#f08a1c", "#9c4a10", 2.6, 0.5)
+    c.paint(c.mask(curve([(47, 26), (44, 42), (30, 49), (45, 47), (52, 34)])) & mask, color("#b8540c"), 0.45)
+    # The footprint of a dinosaur, kept in the stone.
+    for toe in ([(32, 41), (30, 31), (32, 24), (34, 31)], [(31, 41), (24, 35), (21, 29), (27, 31)], [(33, 41), (40, 35), (43, 29), (37, 31)]):
+        c.paint(c.mask(curve(toe)) & mask, color("#8a3c0a"), 0.8)
+    c.line(curve([(19, 31), (21, 22), (29, 17)], closed=False), 3, "#ffffff", 0.95, taper=True)
+    c.glow("#ffc04a", 5, 0.62)
+    save(c.image(), "elements/amber")
+
+
+def draw_bubble():
+    """Around the dino, while a shield protects it."""
+    size = 160
+    y, x = np.mgrid[0:size, 0:size] - (size - 1) / 2
+    distance = np.hypot(x, y) / 62
+    rim = np.exp(-(((distance - 0.96) / 0.055) ** 2)) * 0.85
+    inside = np.where(distance < 1, 0.08 + 0.3 * distance**5, 0)
+    outside = np.where(distance >= 1, np.exp(-((distance - 1) / 0.085)) * 0.35, 0)
+    alpha = np.maximum(rim, inside + outside)
+    white = np.clip(rim - 0.35, 0, 1)[..., None]
+    tint = color("#5cc8ff") * (1 - white) + 255 * white
+    c = Canvas(size, size, 2)
+    c.line(curve([(35, 62), (45, 43), (62, 32)], closed=False), 7, "#ffffff", 0.9, taper=True)
+    c.paint(c.mask(ellipse(33, 76, 3.4, 4.6)), color("#ffffff"), 0.9)
+    c.line(curve([(127, 96), (117, 114), (102, 125)], closed=False), 4, "#d8f6ff", 0.75, taper=True)
+    bubble = Image.fromarray(np.dstack([tint, alpha * 255]).clip(0, 255).astype("uint8"))
+    bubble.alpha_composite(c.image())
+    save(bubble, "elements/bubble")
+
+
+def draw_wave():
+    """The roar: rings that grow."""
+    size = 256
+    y, x = np.mgrid[0:size, 0:size] - (size - 1) / 2
+    distance = np.hypot(x, y) / (size / 2)
+    alpha = sum(np.exp(-(((distance - r) / w) ** 2)) * a for r, w, a in ((0.88, 0.035, 1.0), (0.74, 0.028, 0.6), (0.61, 0.022, 0.35)))
+    alpha = np.clip(alpha + np.where(distance < 0.88, 0.1 * distance, 0), 0, 1)
+    save(Image.fromarray(np.dstack([np.full((size, size, 3), 255.0), alpha * 255]).astype("uint8")), "elements/wave")
+
+
+# --- the Warden ----------------------------------------------------------------------------
+
+
+def draw_boss():
+    """The Warden: the robots' big brother. Three pictures: at rest, aiming low, aiming high."""
+
+    def frame(aim):
+        c = Canvas(320, 320, 3)
+        light, dark, line = "#a59bcb", "#6c5f9a", "#4a3a80"
+
+        for x, y, size in ((218, 276, 1.0), (150, 286, 1.25)):
+            for width, length, tint in ((34, 36, "#ff6a1c"), (21, 26, "#ffb03c"), (11, 16, "#fff0a0")):
+                w, l = width * size, length * size * 0.75
+                c.fill(c.mask(curve([(x - w / 2, y - 6), (x - w / 2.4, y + l * 0.5), (x, y + l), (x + w / 2.4, y + l * 0.5), (x + w / 2, y - 6)])), tint)
+        c.body(curve([(196, 246), (240, 244), (238, 278), (218, 284), (198, 278)]), light, dark, line, 5, 0.9)
+        c.body(curve([(122, 254), (178, 254), (176, 288), (150, 295), (124, 288)]), light, dark, line, 5, 0.9)
+
+        # The arm behind, its cannon up.
+        def cannon(x, y, size, lit):
+            c.body(curve([(x + 62 * size, y - 21 * size), (x + 14 * size, y - 19 * size), (x + 10 * size, y), (x + 14 * size, y + 19 * size), (x + 62 * size, y + 21 * size)]), "#8f84ba", "#5c4f8a", line, 4.5, 0.9)
+            c.body(ellipse(x + 10 * size, y, 9 * size, 21 * size), "#c9bff0", "#7c70a8", line, 4, 0.5)
+            c.paint(c.mask(ellipse(x + 8 * size, y, 5.4 * size, 14.5 * size)), color("#ff4f8c" if lit else "#1a0f2e"))
+            if lit:
+                halo = np.exp(-(((np.mgrid[0 : 320 * 3, 0 : 320 * 3][1] / 3 - x - 4) ** 2 + (np.mgrid[0 : 320 * 3, 0 : 320 * 3][0] / 3 - y) ** 2) / (26 * size) ** 2))
+                c.paint(halo * 0.9, color("#ff6aa4"))
+                c.paint(c.mask(ellipse(x + 5 * size, y, 6 * size, 10 * size)), color("#fff0f6"))
+            c.line(curve([(x + 24 * size, y - 12 * size), (x + 42 * size, y - 14 * size), (x + 56 * size, y - 13 * size)], closed=False), 4, "#ffffff", 0.8, taper=True)
+
+        # Antennas, body and head.
+        c.line(curve([(196, 66), (206, 44), (222, 30)], closed=False), 7, line)
+        c.line(curve([(120, 62), (112, 46), (100, 36)], closed=False), 7, line)
+        c.pearls([(222, 30), (212, 39), (205, 50)], 5.6)
+        c.pearls([(100, 36), (109, 44)], 4.6)
+        c.body(curve([(76, 176), (84, 122), (118, 78), (170, 60), (222, 78), (256, 124), (262, 180), (244, 236), (196, 264), (136, 264), (92, 236)]), light, dark, line, 6.5, 1.0)
+        c.line(curve([(80, 178), (118, 192), (176, 196), (232, 190), (260, 176)], closed=False), 5, line)
+        c.body(curve([(232, 128), (258, 122), (276, 150), (274, 196), (254, 218), (232, 204)]), "#b8aede", dark, line, 5, 0.9)
+        c.line(curve([(262, 140), (266, 160), (264, 184)], closed=False), 5, "#ffffff", 0.85, taper=True)
+
+        face = c.mask(curve([(90, 130), (100, 100), (138, 90), (184, 94), (206, 118), (204, 152), (182, 174), (132, 176), (98, 162)]))
+        c.paint(ndimage.binary_dilation(face, iterations=9), color(line))
+        c.paint(face, color("#08050f"))
+        tint = "#ff5470" if aim is None else "#ff9ab4"
+        for eye in ([(102, 118), (136, 132), (108, 142)], [(194, 114), (156, 132), (190, 142)]):
+            c.paint(c.mask(eye), color(tint))
+        if aim is not None:
+            for x, y in ((116, 133), (180, 131)):
+                c.paint(c.mask(ellipse(x, y, 4, 4)), color("#ffffff"))
+        for x in (120, 134, 148, 162, 176):
+            c.paint(c.mask([(x - 6, 166), (x + 6, 166), (x, 154)]), color(tint))
+
+        # Its old order is still written on the chest: a heart, behind cracked glass.
+        c.body(curve([(142, 206), (190, 206), (194, 230), (166, 250), (138, 230)]), "#2b1c4c", "#1c1236", line, 4, 0)
+        c.paint(c.mask(curve([(166, 216), (174, 210), (182, 216), (178, 228), (166, 238), (154, 228), (150, 216), (158, 210)])), color("#7dffe0"), 0.9)
+        c.line([(176, 206), (168, 220), (174, 228), (164, 244)], 2.4, "#1c1236")
+        c.pearls([(206, 212), (218, 226), (208, 240)], 5)
+        c.line(curve([(98, 104), (124, 78), (160, 69)], closed=False), 7, "#ffffff", 0.9, taper=True)
+        c.line(curve([(92, 206), (102, 228), (120, 243)], closed=False), 5, "#ffffff", 0.6, taper=True)
+
+        cannon(18, 170, 1.0, aim == "high")
+        cannon(26, 236, 1.12, aim == "low")
+        c.glow("#ff6a9c", 15, 0.72)
+        return c.image()
+
+    save(side_by_side([frame(None), frame("low"), frame("high")]), "elements/boss")
+
+
+def draw_plasma():
+    def frame(turn):
+        c = Canvas(120, 80)
+        for (x, y, r), tint, opacity in (((84, 40, 13), "#ff2c80", 0.35), ((72, 40, 18), "#ff2c80", 0.55), ((62, 40, 21), "#ff5a9e", 0.85)):
+            c.paint(c.mask(curve([(x - r, y), (x - r * 0.5, y - r * 0.9), (x + r * 0.5, y - r * 0.7), (x + r * 1.5, y + turn * 4), (x + r * 0.5, y + r * 0.7), (x - r * 0.5, y + r * 0.9)])), color(tint), opacity)
+        c.body(ellipse(50, 40, 17, 17), "#ffe4f0", "#ff7ab0", "#c2185e", 3, 0.4)
+        for k in range(3):
+            a = turn * 0.9 + k * 2.1
+            c.line(curve([(50 + 12 * np.cos(a), 40 + 12 * np.sin(a)), (50 + 6 * np.cos(a + 0.9), 40 + 6 * np.sin(a + 0.9)), (50, 40)], closed=False), 3, "#ffffff", 0.95, taper=True)
+        c.glow("#ff4a90", 8, 0.8)
+        return c.image()
+
+    save(side_by_side([frame(0), frame(1)]), "elements/plasma")
+
+
 # --- dino ----------------------------------------------------------------------------------
 
 
@@ -340,6 +597,34 @@ def draw_dino_jump():
             picture.alpha_composite(turned.convert("RGBA"))
             poses.append(picture)
         save(side_by_side(poses), f"elements/dino_jump/{name}")
+
+
+def draw_dino_slide():
+    """One picture per skin: on the belly, horn forward. Made from the falling one."""
+    for name in ("default_dino", "pink_dino", "blue_dino", "arcane_dino"):
+        run = Image.open(IMAGES / f"elements/dino_skin/{name}.png").convert("RGBA")
+        width = run.width // 4
+        pose = np.array(run.crop((width * 3, 0, width * 4, run.height)))
+        halo = np.array(Image.open(IMAGES / f"elements/dino_jump/{name}.png").convert("RGBA").crop((width, 0, width * 2, run.height)))
+        solid = pose.copy()
+        solid[..., 3] = np.where(pose[..., 3] >= 250, 255, 0)
+        solid[..., :3][solid[..., 3] == 0] = 0
+        body = Image.fromarray(solid)
+        body = body.crop(body.getbbox())
+        big = body.resize((body.width * 3, body.height * 3), Image.NEAREST).convert("RGBa").rotate(-62, Image.BICUBIC, expand=True)
+        big = big.resize((round(big.width / 3 * 1.02), round(big.height / 3 * 0.84)), Image.BOX).convert("RGBA")
+        big = big.crop(big.getbbox())
+
+        # The same light as the other pictures, lower and flatter.
+        light = np.zeros_like(halo)
+        y, x = np.mgrid[0 : run.height, 0:width]
+        light[..., :3] = np.median(halo[(halo[..., 3] > 60) & (halo[..., 3] < 130)][:, :3], axis=0)
+        distance = np.hypot((x - width / 2) / 118, (y - 176) / 82)
+        light[..., 3] = 175 * np.clip(1 - distance, 0, 1) ** 1.25
+        picture = Image.fromarray(light)
+        feet = 206  # where the ground is in the original pictures
+        picture.alpha_composite(big, ((width - big.width) // 2 + 6, feet - big.height))
+        save(picture, f"elements/dino_slide/{name}")
 
 
 # --- neon signs ----------------------------------------------------------------------------
@@ -400,6 +685,22 @@ def draw_icons():
     save(neon(60, lock, hover=True), "button/lock")
     button("touch_jump", jump, 120, 2.0)
     button("touch_shoot", shoot, 120, 2.0)
+
+    def slide(c):
+        return c.stroke_mask([(36, 38), (60, 62), (84, 38)], 7) | c.stroke_mask([(36, 58), (60, 82), (84, 58)], 7)
+
+    def roar(c, cx=60, cy=60, k=1.0):
+        """An open mouth and its waves."""
+        mouth = c.stroke_mask([(cx - 2 * k, cy - 17 * k), (cx - 24 * k, cy - 6 * k), (cx - 24 * k, cy + 6 * k), (cx - 2 * k, cy + 17 * k)], 6 * k)
+        waves = [
+            c.stroke_mask([(cx - 6 * k + r * k * np.cos(a), cy + r * k * np.sin(a)) for a in np.linspace(-0.75, 0.75, 14)], 5 * k)
+            for r in (17, 28)
+        ]
+        return mouth | np.logical_or.reduce(waves)
+
+    button("touch_slide", slide, 120, 2.0)
+    button("touch_roar", roar, 120, 2.0)
+    button("roar", lambda c: roar(c, 31, 30, 0.5))
 
 
 def draw_daily_button():
@@ -867,7 +1168,17 @@ DRAWINGS = {
     "plant": draw_plant,
     "crystal": draw_crystal,
     "drone": draw_drone,
+    "wire": draw_wire,
+    "mushroom": draw_mushroom,
+    "ice": draw_ice,
+    "hot_air": draw_hot_air,
+    "power_ups": draw_power_ups,
+    "bubble": draw_bubble,
+    "wave": draw_wave,
+    "boss": draw_boss,
+    "plasma": draw_plasma,
     "dino_jump": draw_dino_jump,
+    "dino_slide": draw_dino_slide,
     "icons": draw_icons,
     "daily": draw_daily_button,
     "spark": draw_spark,

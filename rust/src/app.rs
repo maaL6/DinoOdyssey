@@ -10,7 +10,7 @@ use macroquad::prelude::*;
 use crate::assets::Assets;
 use crate::audio::Audio;
 use crate::button::Button;
-use crate::game::Run;
+use crate::game::{Run, SKIN_NAMES, SKIN_POWER_TEXTS};
 use crate::input::Input;
 use crate::scene::Scene;
 use crate::storage;
@@ -224,11 +224,11 @@ impl App {
     }
 
     async fn run_help(&mut self) -> Screen {
-        const PAGES: usize = 4;
+        const PAGES: usize = 8;
         let mut page = 0;
         loop {
             let view = View::begin(&self.assets.font);
-            self.input.read(&view); // to know whether to speak of keys or of touching
+            self.input.read(&view, false); // to know whether to speak of keys or of touching
             if page == 0 {
                 draw_at(&self.assets.introduction, 0.0, 0.0);
             } else {
@@ -248,15 +248,51 @@ impl App {
     /// Three lines per page, each with its picture.
     fn draw_instructions(&self, view: &View, page: usize) {
         let assets = &self.assets;
-        let (jump, shoot) =
-            if self.input.touch { ("Touch the screen", "Touch the right side") } else { ("SPACE", "M") };
+        let touch = self.input.touch;
+        let (jump, shoot) = if touch { ("Tap", "Bottom right") } else { ("SPACE", "M") };
+        let (slide, roar) = if touch { ("Bottom left, or swipe down", "Right side") } else { ("DOWN", "N") };
         let lines: [(&Texture2D, usize, [String; 2]); 3] = match page {
             1 => [
                 (&assets.jumping_dinos[0], 2, [format!("{jump}: jump."), "Hold it to jump higher.".into()]),
-                (&assets.power_up, 1, ["Green potions give three shots.".into(), format!("{shoot}: shoot.")]),
-                (&assets.robot, 1, ["Only machines can be shot.".into(), "Dodge everything else.".into()]),
+                (
+                    &assets.sliding_dinos[0],
+                    1,
+                    [format!("{slide}: slide."), "In the air, fall faster.".into()],
+                ),
+                (&assets.potion, 1, ["Green potions give three shots.".into(), format!("{shoot}: shoot.")]),
             ],
             2 => [
+                (&assets.wire, 2, ["Slide under the wires.".into(), "Jumping does not help.".into()]),
+                (&assets.robot, 1, ["Only machines can be shot.".into(), "Dodge everything else.".into()]),
+                (
+                    &assets.heart,
+                    4,
+                    ["Three hits end the run.".into(), "So does falling off the road.".into()],
+                ),
+            ],
+            3 => [
+                (
+                    &assets.roar_icon,
+                    2,
+                    ["Shots, amber and close calls".into(), "make your voice stronger.".into()],
+                ),
+                (
+                    &assets.wave,
+                    1,
+                    [format!("{roar}: roar, once it is ready."), "It clears the whole road.".into()],
+                ),
+                (
+                    &assets.effects_on_button,
+                    2,
+                    ["Close calls and shots in a row".into(), "multiply their points.".into()],
+                ),
+            ],
+            4 => [
+                (&assets.shield, 1, ["A shield takes the next hit".into(), "for you.".into()]),
+                (&assets.clock, 1, ["A clock slows time down".into(), "for a few seconds.".into()]),
+                (&assets.life, 1, ["A heart heals one wound.".into(), "They are rare.".into()]),
+            ],
+            5 => [
                 (&assets.plant, 2, ["Greenhouse: these flowers".into(), "need a long jump.".into()]),
                 (&assets.crystal, 1, ["Frozen Vault: look up,".into(), "crystals fall on the road.".into()]),
                 (
@@ -265,28 +301,32 @@ impl App {
                     ["Reactor: drones are fast.".into(), "Shoot them or let them pass.".into()],
                 ),
             ],
+            6 => [
+                (&assets.mushroom, 2, ["Mushrooms throw you".into(), "over what follows.".into()]),
+                (&assets.ice, 2, ["Thin ice breaks under you:".into(), "jump as soon as it cracks.".into()]),
+                (
+                    &assets.hot_air,
+                    1,
+                    ["Hot air carries you: hold jump".into(), "to rise, let go to sink.".into()],
+                ),
+            ],
             _ => [
                 (&assets.key, 1, ["Each run hides one golden key,".into(), "and each key a memory.".into()]),
-                (
-                    &assets.effects_on_button,
-                    2,
-                    ["Close calls and shots in a row".into(), "multiply their points.".into()],
-                ),
-                (
-                    &assets.heart,
-                    4,
-                    ["Three hits end the run.".into(), "So does falling off the road.".into()],
-                ),
+                (&assets.amber, 1, ["Amber shows the way up:".into(), "harder, but richer.".into()]),
+                (&assets.boss, 3, ["The Warden ends each lap.".into(), "Dodge, then shoot back.".into()]),
             ],
         };
         for (index, (picture, frames, text)) in lines.iter().enumerate() {
             let y = 165.0 + 92.0 * index as f32;
-            let (width, height) = (picture.width() / *frames as f32, picture.height());
-            let scale = (110.0 / width).min(88.0 / height);
-            let size = vec2(width, height) * scale;
             let frame = if *frames == 4 { 3 } else { 0 };
-            let area = Rect::new(150.0 - size.x / 2.0, y + 40.0 - size.y / 2.0, size.x, size.y);
-            draw_frame(picture, frame, *frames, area);
+            // Only the end of what is very tall.
+            let width = picture.width() / *frames as f32;
+            let height = picture.height().min(width * 1.4);
+            let source = Rect::new(width * frame as f32, picture.height() - height, width, height);
+            let size = vec2(width, height) * (110.0 / width).min(88.0 / height);
+            let params =
+                DrawTextureParams { source: Some(source), dest_size: Some(size), ..Default::default() };
+            draw_texture_ex(picture, 150.0 - size.x / 2.0, y + 40.0 - size.y / 2.0, WHITE, params);
             view.text(&text[0], 230.0, y + 14.0, &assets.font, SMALL_FONT_SIZE, STORY_COLOR);
             view.text(&text[1], 230.0, y + 42.0, &assets.font, SMALL_FONT_SIZE, STORY_COLOR);
         }
@@ -387,19 +427,25 @@ impl App {
 
             let open_tube = available.unwrap_or(self.progress.skin as usize) + 1;
             draw_at(&self.assets.skin_selector[open_tube], 0.0, 0.0);
-            for (skin, x) in TUBES.iter().enumerate().filter(|(skin, _)| !self.progress.is_unlocked(*skin)) {
+            for (_, x) in TUBES.iter().enumerate().filter(|(skin, _)| !self.progress.is_unlocked(*skin)) {
                 // Darker towards the bottom, to leave the title readable.
                 for row in 0..120 {
                     let shadow = Color::new(0.05, 0.02, 0.1, (row as f32 * 0.01).min(0.55));
                     draw_rectangle(*x, 122.0 + 2.0 * row as f32, TUBE_WIDTH, 2.0, shadow);
                 }
                 draw_at(&self.assets.lock, x + TUBE_WIDTH / 2.0 - 30.0, 225.0);
-                if hovered == Some(skin) {
-                    let text = format!("To open it: {}", self.mission_text(skin));
-                    draw_rectangle(100.0, 452.0, 600.0, 34.0, Color::new(0.0, 0.0, 0.0, 0.6));
-                    view.text_centered(&text, 458.0, &self.assets.font, SMALL_FONT_SIZE, KEY_COLOR);
-                }
             }
+            let shown = hovered.unwrap_or(self.progress.skin as usize);
+            let (text, color) = if self.progress.is_unlocked(shown) {
+                (
+                    format!("{} {} (not in the daily level)", SKIN_NAMES[shown], SKIN_POWER_TEXTS[shown]),
+                    STORY_COLOR,
+                )
+            } else {
+                (format!("To open it: {}", self.mission_text(shown)), KEY_COLOR)
+            };
+            draw_rectangle(100.0, 452.0, 600.0, 34.0, Color::new(0.0, 0.0, 0.0, 0.6));
+            view.text_centered(&text, 458.0, &self.assets.font, SMALL_FONT_SIZE, color);
 
             let mut next = None;
             if self.clicked(&view, &LEAVE, &self.assets.close_button) {

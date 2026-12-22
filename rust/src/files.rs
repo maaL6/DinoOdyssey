@@ -10,7 +10,7 @@ pub const TUBES: [&str; SKINS + 1] = ["all_closed", "1_open", "2_open", "3_open"
 /// The city, the first zone, has the original layer instead.
 pub const ZONE_BACKGROUNDS: [&str; ZONES - 1] = ["greenhouse", "frozen", "reactor"];
 
-pub const SOUNDS: [&str; 11] = [
+pub const SOUNDS: [&str; 23] = [
     "loop.ogg",
     "menu_audio.ogg",
     "mouse_click.ogg",
@@ -22,9 +22,21 @@ pub const SOUNDS: [&str; 11] = [
     "near_miss.ogg",
     "zone.ogg",
     "unlock.ogg",
+    "slide.ogg",
+    "roar.ogg",
+    "shield.ogg",
+    "shield_break.ogg",
+    "clock.ogg",
+    "amber.ogg",
+    "bounce.ogg",
+    "crack.ogg",
+    "alarm.ogg",
+    "plasma.ogg",
+    "boss_hit.ogg",
+    "victory.ogg",
 ];
 
-const IMAGES: [&str; 41] = [
+const IMAGES: [&str; 56] = [
     "menu/bgg",
     "menu/trans",
     "menu/labtube",
@@ -52,6 +64,9 @@ const IMAGES: [&str; 41] = [
     "button/back",
     "button/touch_jump",
     "button/touch_shoot",
+    "button/touch_slide",
+    "button/touch_roar",
+    "button/roar",
     "button/lock",
     "elements/background/trans",
     "elements/ground",
@@ -60,6 +75,18 @@ const IMAGES: [&str; 41] = [
     "elements/plant",
     "elements/crystal",
     "elements/drone",
+    "elements/wire",
+    "elements/plasma",
+    "elements/boss",
+    "elements/mushroom",
+    "elements/ice",
+    "elements/hot_air",
+    "elements/shield",
+    "elements/clock",
+    "elements/life",
+    "elements/amber",
+    "elements/bubble",
+    "elements/wave",
     "elements/buff",
     "elements/key",
     "elements/heart",
@@ -69,12 +96,13 @@ const IMAGES: [&str; 41] = [
 ];
 
 /// Images that come in series: the folder, then the names.
-const SERIES: [(&str, &[&str]); 6] = [
+const SERIES: [(&str, &[&str]); 7] = [
     ("elements/background", &LAYERS),
     ("elements/background", &ZONE_BACKGROUNDS),
     ("skin_selector", &TUBES),
     ("elements/dino_skin", &DINOS),
     ("elements/dino_jump", &DINOS),
+    ("elements/dino_slide", &DINOS),
     ("elements/bullet_skin", &BULLETS),
 ];
 

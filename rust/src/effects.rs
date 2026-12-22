@@ -11,6 +11,10 @@ const SHAKE_SECONDS: f32 = 0.3;
 const SHAKE_PIXELS: f32 = 6.0;
 const TEXT_SECONDS: f32 = 1.0;
 
+const FLASH_SECONDS: f32 = 0.25;
+const WAVE_SECONDS: f32 = 0.7;
+const WAVE_SIZE: f32 = 1700.0;
+
 const DUST: Color = Color::new(0.75, 0.95, 0.9, 0.55);
 const FLAMES: [Color; 3] =
     [Color::new(1.0, 0.42, 0.11, 1.0), Color::new(1.0, 0.7, 0.24, 1.0), Color::new(1.0, 0.95, 0.65, 1.0)];
@@ -18,6 +22,11 @@ const METAL: Color = Color::new(0.62, 0.62, 0.85, 1.0);
 const ICE: Color = Color::new(0.65, 0.92, 1.0, 1.0);
 pub const GOLD: Color = Color::new(1.0, 0.92, 0.51, 1.0);
 pub const GREEN: Color = Color::new(0.56, 1.0, 0.45, 1.0);
+pub const RED: Color = Color::new(1.0, 0.16, 0.35, 1.0);
+pub const PINK: Color = Color::new(1.0, 0.55, 0.75, 1.0);
+pub const BLUE: Color = Color::new(0.55, 0.85, 1.0, 1.0);
+pub const VIOLET: Color = Color::new(0.82, 0.7, 1.0, 1.0);
+const AMBER: Color = Color::new(1.0, 0.72, 0.3, 1.0);
 
 struct Particle {
     position: Vec2,
@@ -42,6 +51,9 @@ struct FloatingText {
 pub struct Effects {
     particles: Vec<Particle>,
     texts: Vec<FloatingText>,
+    /// The rings of a roar: where they come from, and since when.
+    waves: Vec<(Vec2, f32)>,
+    flash: Option<(Color, f32)>,
     shake: f32,
     weather: f32,
 }
@@ -61,6 +73,11 @@ impl Effects {
             text.position.y -= 45.0 * seconds;
         }
         self.texts.retain(|text| text.age < TEXT_SECONDS);
+        for (_, age) in &mut self.waves {
+            *age += seconds;
+        }
+        self.waves.retain(|(_, age)| *age < WAVE_SECONDS);
+        self.flash = self.flash.map(|(color, left)| (color, left - seconds)).filter(|(_, left)| *left > 0.0);
         self.shake = (self.shake - seconds).max(0.0);
     }
 
@@ -72,6 +89,17 @@ impl Effects {
             let corner = particle.position - Vec2::splat(size / 2.0);
             let params = DrawTextureParams { dest_size: Some(Vec2::splat(size)), ..Default::default() };
             draw_texture_ex(&assets.spark, corner.x, corner.y, color, params);
+        }
+        for (center, age) in &self.waves {
+            let progress = age / WAVE_SECONDS;
+            let size = Vec2::splat(WAVE_SIZE * progress.sqrt());
+            let corner = *center - size / 2.0;
+            let params = DrawTextureParams { dest_size: Some(size), ..Default::default() };
+            draw_texture_ex(&assets.wave, corner.x, corner.y, Color { a: 1.0 - progress, ..GOLD }, params);
+        }
+        if let Some((color, left)) = self.flash {
+            let color = Color { a: 0.24 * left / FLASH_SECONDS, ..color };
+            draw_rectangle(-10.0, -10.0, WIDTH + 20.0, HEIGHT + 20.0, color);
         }
         for text in &self.texts {
             let color = Color { a: ((TEXT_SECONDS - text.age) * 3.0).min(1.0), ..text.color };
@@ -89,6 +117,14 @@ impl Effects {
 
     pub fn shake(&mut self) {
         self.shake = SHAKE_SECONDS;
+    }
+
+    pub fn flash(&mut self, color: Color) {
+        self.flash = Some((color, FLASH_SECONDS));
+    }
+
+    pub fn wave(&mut self, from: &Area) {
+        self.waves.push((vec2(from.x + from.w, from.y + 10.0), 0.0));
     }
 
     pub fn stop_shaking(&mut self) {
@@ -137,6 +173,33 @@ impl Effects {
 
     pub fn sparkle(&mut self, area: &Area, color: Color) {
         self.burst(18, area, 170.0, 40.0, (7.0, 16.0), &[color, WHITE]);
+    }
+
+    pub fn amber(&mut self, area: &Area) {
+        self.burst(5, area, 120.0, 40.0, (5.0, 10.0), &[AMBER, WHITE]);
+    }
+
+    /// A shield, or ice, breaking all along an area.
+    pub fn shards(&mut self, area: &Area) {
+        let parts = (area.w / 40.0).ceil().max(1.0);
+        for part in 0..parts as usize {
+            let part = Area::new(area.x + area.w * part as f32 / parts, area.y, area.w / parts, area.h);
+            self.burst(6, &part, 240.0, 700.0, (5.0, 13.0), &[ICE, WHITE, BLUE]);
+        }
+    }
+
+    /// Where a shot hits the Warden: the side facing the player.
+    pub fn sparks(&mut self, boss: &Area) {
+        let side = Area::new(boss.x - 10.0, boss.y + boss.h * 0.55, 30.0, 40.0);
+        self.burst(14, &side, 280.0, 300.0, (6.0, 16.0), &[FLAMES[1], FLAMES[2], METAL]);
+    }
+
+    pub fn big_explosion(&mut self, boss: &Area) {
+        for _ in 0..7 {
+            let x = boss.x + gen_range(0.0, boss.w - 40.0);
+            let y = boss.y + gen_range(0.0, boss.h - 40.0);
+            self.explosion(&Area::new(x, y, 50.0, 50.0));
+        }
     }
 
     /// Small clouds on both sides of the feet.
