@@ -1,9 +1,13 @@
 # Dino_Odyssey
 
-This is my first game project, developed using SDL2 and C++, then rewritten in [Rust](#rust-version). It is an endless runner game based on the Google Chrome Dinosaur game, enhanced with additional features and mechanics to expand the gameplay experience.
+This is my first game project, developed using SDL2 and C++, then rewritten and extended in Rust. It is an endless runner game based on the Google Chrome Dinosaur game, enhanced with additional features and mechanics to expand the gameplay experience.
+
+![Dino Odyssey](rust/packaging/cover.png)
 
 ## Overview
-The game involves a player character running continuously across platforms, avoiding obstacles, and collecting power-ups. The objective is to achieve the highest score possible while the difficulty increases over time. It incorporates elements such as multiple ground levels, shooting mechanics, and customizable skins.
+The game involves a player character running continuously across platforms, avoiding obstacles, and collecting power-ups. The objective is to achieve the highest score possible while the difficulty increases over time, and to bring back the lost memories of Dino.
+
+The first version, in C++:
 https://www.youtube.com/watch?v=RNzA3VogItw
 
 [![DINO_ODYSSEY](https://img.youtube.com/vi/RNzA3VogItw/0.jpg)](https://www.youtube.com/watch?v=RNzA3VogItw)
@@ -11,44 +15,71 @@ https://www.youtube.com/watch?v=RNzA3VogItw
 ## Authors
 - **Fully developed by** [me](https://github.com/maaL6)
 - **Visual assets and concept designed by** [@ic.bq_002](https://www.instagram.com/ic.bq_002/)
+- The pictures added by the Rust version (zones, their obstacles, jump poses, ending, a few buttons) are drawn by `tools/draw_assets.py`, in the style of the original ones.
 
 ### Key Features
-- **Endless Gameplay**: Continuous running with procedurally generated platforms and obstacles.
-- **Power-Ups**: Collectible "Buffs" enable shooting to destroy obstacles.
-- **Story**: Golden keys float above the road. Each one brings back a lost memory of Dino, and the menu button in the main menu shows the memories recovered so far.
-- **Dual Ground Levels**: Platforms switch between two heights for varied navigation.
-- **Progressive Difficulty**: The game speeds up during the first two minutes, and harder groups of obstacles join in.
-- **Parallax Scrolling**: Multi-layered backgrounds for a depth effect.
-- **Character Skins**: Multiple selectable skins, each with its own bullet, available via a skin selector.
+- **Four zones**: The Ruined City, the Greenhouse, the Frozen Vault and the Reactor follow one another every 75 seconds. Each has its own background, weather and obstacle.
+- **Endless Gameplay**: Procedurally generated platforms and obstacles on two ground levels. The game speeds up for five minutes, and a test checks that every level can be dodged.
+- **Combos**: Close calls and machines shot in a row multiply their points, up to five times.
+- **Story**: Each run hides one golden key, and each key brings back a memory. The last one leads to the ending.
+- **Daily level**: The same level for everybody, a new one every day.
+- **Character Skins**: Three more dinos, each with its own bullet, unlocked by missions.
+- **Everywhere**: macOS, Windows, Linux, web browsers and touch screens.
 
 ## Gameplay Mechanics
 - **Controls**:
-  - `Space`: Jump to avoid obstacles or gaps.
-  - `M`: Shoot bullets when power-ups are active.
-  - `P`, `Esc` or the pause button: Pause and continue. While paused, the menu button goes back to the main menu.
-- **Obstacles**:
-  - Poison bottles and robots cost one heart on collision, followed by a short moment of invincibility.
-  - Robots can be shot, poison can only be jumped. Robots flying high pass over a player who stays on the ground.
-  - Falling off platforms results in game over.
-- **Scoring**: Points accumulate with the distance, each robot destroyed adds 50 and each key 100; high scores are saved to `high_score.txt`.
-- **Health**: Player starts with 3 hearts; depletion ends the game.
-- **Power-Ups**: Collecting buffs grants bullets to clear obstacles.
-- **Keys**: Taken with a jump. The recovered memories are saved to `memories.txt`; delete the file to start the story again.
 
-## Code Structure
-- **Rules** (`src/World`): Everything that decides what happens in the game: movement, jumping, collisions, score, difficulty and level generation. It does not use SDL, and it always runs at 60 ticks per second, so the game plays the same on every display. Tested by `tests/world_test.cpp`.
-- **Screens** (`src/App`): The window, and one function per screen (menu, help, skin selector, memories, game, game over). Each one returns the screen to show next.
-- **Resources** (`src/Assets`, `src/LTexture`): Load the images, sounds and font, and free them.
-- **Story** (`src/Story.cpp`): The text of the memories. Edit, add or remove entries there (up to 7 lines each); nothing else needs to change.
-- **Helpers** (`src/Button`, `src/Game_Utils`, `src/Game_Base`): Clickable buttons, high score file, shared constants.
+| | Keyboard | Touch screen |
+|---|---|---|
+| Jump, higher when held | `Space`, `Up` or `W` | Anywhere |
+| Shoot | `M` or `X` | Bottom right |
+| Pause | `P` or `Esc` | Pause button |
 
-- **Assets**:
-  - **Images**: Backgrounds, buttons, skins, obstacles, power-ups (`images/` directory).
-  - **Sounds**: Music and sound effects (jump, shoot, lose) in `sound/`.
-  - **Fonts**: Pixel font for score display (`font/pixel_font.ttf`).
+- **Obstacles**: They cost one heart, followed by a short moment of invincibility. Three hits or a fall end the run.
+  - Poison bottles: a short jump is enough.
+  - Robots and drones: machines can be shot. Those flying high pass over a player who stays on the ground.
+  - Flowers (Greenhouse): too tall for a short jump.
+  - Crystals (Frozen Vault): they fall on the road ahead.
+- **Scoring**: Points accumulate with the distance. Each machine destroyed adds 50, each close call 10, multiplied by the combo, and each key 100.
+- **Power-Ups**: Each green potion gives three shots.
+- **Accessibility**: The star button of the main menu turns off flashes and shaking.
 
 ## How To Open/Play
-The game needs SDL2, SDL2_image, SDL2_mixer and SDL2_ttf.
+**From the sources**: install Rust from [rustup.rs](https://rustup.rs), then
+```sh
+cd rust
+cargo run --release
+```
+Linux also needs `sudo apt install pkg-config libx11-dev libxi-dev libgl1-mesa-dev libasound2-dev`.
+
+**In a browser**
+```sh
+cd rust
+rustup target add wasm32-unknown-unknown
+./build-web.sh
+python3 -m http.server --directory dist
+```
+Then open http://localhost:8000.
+
+**Saved progress** is in `save.txt`, in the `DinoOdyssey` folder of `~/Library/Application Support` (macOS), `%APPDATA%` (Windows) or `~/.local/share` (Linux), and in the storage of the browser for the web version. Delete it to start again, together with `high_score.txt` and `memories.txt` if you played the C++ version.
+
+## Code Structure
+Everything is in `rust/`:
+- **Rules**, without any drawing, tested by `cargo test`:
+  - `src/world.rs`: movement, collisions, score, zones and level generation.
+  - `src/progress.rs`: what is kept between runs, missions, daily level.
+  - `src/story.rs`: the text of the memories and of the ending. Edit it freely.
+  - `src/files.rs`: the list of files the game loads.
+- **Screens**: `src/app.rs` (menus) and `src/game.rs` (a run and its results), with `scene.rs` and `effects.rs` to draw, `input.rs`, `button.rs`, `audio.rs`, `view.rs`, `assets.rs` and `storage.rs`.
+- **Tools**: `tools/pack.rs` copies the files players need, and makes the images smaller for the web. `../tools/draw_assets.py` and `../tools/make_sounds.py` make the pictures and sounds added by this version.
+
+## Publishing
+- **GitHub**: push a tag such as `v2.0.0`. The *Release* workflow builds the packages for macOS, Windows and Linux, and puts the web version on GitHub Pages (once, choose *Settings > Pages > Source: GitHub Actions*, and allow the tags `v*` in *Settings > Environments > github-pages*).
+- **itch.io**: create an HTML project, upload `dino-odyssey-web.zip` from the release, tick *This file will be played in the browser*, and set the size to 800x500 with the fullscreen button. `rust/packaging/cover.png` has the size asked for the cover.
+- `rust/packaging/package.sh macos` (or `windows`, `linux`) makes the package of the current system. Packages are not signed: macOS and Windows show a warning the first time.
+
+## The Original C++ Version
+The files in `src/`, `tests/` and `CMakeLists.txt` are the first version of the game, kept as it was before the zones. It shares the original images and sounds, and no longer changes. It needs SDL2, SDL2_image, SDL2_mixer and SDL2_ttf.
 
 **macOS**
 ```sh
@@ -72,35 +103,6 @@ cmake -B build && cmake --build build
 **Tests** for the rules of the game, which do not need SDL to run: `./build/world_test`
 
 An older version for Windows can be downloaded from [Google Drive](https://drive.google.com/file/d/1qtKCvi1Qj0xWXW7wgQJk9Zg3ObisgMVH/view?usp=drive_link).
-
-## Rust Version
-The `rust/` folder holds the same game written in Rust with [macroquad](https://macroquad.rs). It shares the images, sounds, font and saved progress of the C++ version, and adds a resizable window and a version for web browsers.
-
-**Play** (install Rust from [rustup.rs](https://rustup.rs) first)
-```sh
-cd rust
-cargo run --release
-```
-Linux also needs `sudo apt install pkg-config libx11-dev libxi-dev libgl1-mesa-dev libasound2-dev`.
-
-**Tests**: `cargo test`
-
-**Web browsers**
-```sh
-rustup target add wasm32-unknown-unknown
-./build-web.sh
-python3 -m http.server --directory dist
-```
-Then open http://localhost:8000. The `dist` folder can be uploaded as it is to any static host. Progress is kept in the browser.
-
-**Code**
-- `src/world.rs`: the rules, without any drawing, tested by `tests/world.rs`.
-- `src/story.rs`: the text of the memories (up to 8 lines each).
-- `src/app.rs`: the screens. `view.rs`, `button.rs` and `audio.rs` help them draw, click and play sounds.
-- `src/assets.rs`: loads the images, sounds and font.
-- `src/storage.rs`: finds the game files and saves the progress.
-
-The two versions do not share code: a change to the rules or to the story has to be made in both.
 
 ## References
 This project was built with guidance and inspiration from the following resources:

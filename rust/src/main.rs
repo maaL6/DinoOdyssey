@@ -1,3 +1,6 @@
+// No terminal window next to the game on Windows.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod app;
 mod assets;
 mod audio;
