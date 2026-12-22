@@ -245,3 +245,26 @@ fn a_run_saved_on_the_way_is_not_counted_twice() {
     progress.merge(&on_the_way);
     assert_eq!((progress.machines, progress.high_score), (8, 80));
 }
+
+#[test]
+fn each_skin_has_a_power_of_its_own_except_in_the_daily_level() {
+    let powers: Vec<Power> =
+        (0..SKINS as u32).map(|skin| Progress { skin, ..Progress::default() }.new_run(1).power).collect();
+    assert_eq!(powers, [Power::LoudVoice, Power::ExtraShot, Power::Glide, Power::Magnet]);
+    assert_eq!(Progress::default().new_run(1).energy, ROAR_ENERGY / 2);
+    assert_eq!((daily_run(20_000).power, daily_run(20_000).energy), (Power::None, 0));
+}
+
+#[test]
+fn the_fight_does_not_count_as_a_new_zone() {
+    let mut world = World::new(1);
+    while world.ticks() < LAP_TICKS + 5 {
+        world.tick();
+        world.dead = false;
+        world.hearts = MAX_HEARTS;
+        world.player.y = 0.0;
+    }
+    let mut progress = Progress::default();
+    progress.finish_run(&world, None);
+    assert_eq!(progress.furthest_zone, ZONES as u32);
+}

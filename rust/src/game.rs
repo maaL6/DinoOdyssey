@@ -175,9 +175,13 @@ impl App {
                 self.audio.effect(&self.assets.shoot);
                 self.learn(Hint::Shoot);
             }
-            Event::PowerUp => {
+            Event::Slide | Event::Roar | Event::ShieldBroken | Event::Bounce | Event::Ride => {}
+            Event::IceCracked(_) | Event::IceBroken(_) => {}
+            Event::BossArrived | Event::BossLeft | Event::BossShot(_) => {}
+            Event::BossHit(_) | Event::BossDefeated(_) => {}
+            Event::PowerUp(_) => {
                 effects.sparkle(&world.player, GREEN);
-                effects.text(format!("+{AMMO_PER_POWERUP} shots"), &world.player, GREEN);
+                effects.text(format!("+{AMMO_PER_POTION} shots"), &world.player, GREEN);
                 self.audio.effect(&self.assets.buff);
             }
             Event::Key => {

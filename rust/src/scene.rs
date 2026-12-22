@@ -130,7 +130,8 @@ impl Scene {
         }
         let floating = (get_time() * 3.0).sin() as f32 * 3.0;
         for item in &world.power_ups {
-            draw_in(&assets.power_up, Rect::new(item.x + behind, item.y, item.w, item.h));
+            let area = item.area;
+            draw_in(&assets.power_up, Rect::new(area.x + behind, area.y, area.w, area.h));
         }
         for key in &world.keys {
             let area = Rect::new(key.x + behind - 10.0, key.y - 10.0 + floating, key.w + 20.0, key.h + 20.0);
@@ -152,8 +153,8 @@ impl Scene {
     /// Returns the color of the ground.
     fn draw_background(&self, assets: &Assets, world: &World, behind: f32) -> Color {
         let zone = world.zone();
-        let previous = if world.ticks() < ZONE_TICKS { zone } else { (zone + ZONES - 1) % ZONES };
-        let fade = ((world.ticks() % ZONE_TICKS) as f32 / ZONE_FADE_TICKS).min(1.0);
+        let previous = if world.zones_entered() == 0 { zone } else { (zone + ZONES - 1) % ZONES };
+        let fade = (world.ticks_in_zone() as f32 / ZONE_FADE_TICKS).min(1.0);
         let (from, to) = (TONES[previous], TONES[zone]);
 
         self.tone.set_uniform("shadows", mix(from.shadows, to.shadows, fade));
@@ -198,6 +199,10 @@ fn draw_obstacle(assets: &Assets, obstacle: &Obstacle, behind: f32) {
     let time = get_time() + f64::from(area.w); // any constant: it only sets the rhythm
     match obstacle.kind {
         ObstacleKind::Poison => draw_in(&assets.poison, Rect::new(left - 15.0, area.y - 10.0, 70.0, 70.0)),
+        ObstacleKind::Plasma => draw_in(&assets.spark, Rect::new(left, area.y, area.w, area.h)),
+        ObstacleKind::Wire => {
+            draw_line(center, area.y, center, area.bottom(), 4.0, Color::new(0.2, 0.13, 0.3, 1.0));
+        }
         ObstacleKind::Robot => {
             let bob = (time * 5.0).sin() as f32 * 1.5;
             draw_in(&assets.robot, Rect::new(left - 10.0, area.y - 20.0 + bob, 70.0, 70.0));
@@ -224,8 +229,8 @@ fn draw_player(assets: &Assets, world: &World, alpha: f32, skin: usize) {
     if blinked_off {
         return;
     }
-    let y = world.previous_player_y + (world.player.y - world.previous_player_y) * alpha;
-    let area = Rect::new(world.player.x - 31.0, y - 23.0, 100.0, 100.0);
+    let feet = world.previous_feet + (world.player.bottom() - world.previous_feet) * alpha;
+    let area = Rect::new(world.player.x - 31.0, feet - 73.0, 100.0, 100.0);
     if world.on_ground {
         let frame = (world.distance / PIXELS_PER_RUNNING_FRAME) as usize % RUNNING_FRAMES;
         draw_frame(&assets.dinos[skin], frame, RUNNING_FRAMES, area);

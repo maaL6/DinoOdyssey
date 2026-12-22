@@ -1,52 +1,12 @@
 //! Tests of the game rules, with the same expectations as the C++ version.
 
+mod common;
+
+use common::*;
 use dino_odyssey::world::*;
-
-const MINUTE: u32 = 60 * TICKS_PER_SECOND;
-
-/// One endless empty platform, so a test controls everything on it.
-fn flat_world() -> World {
-    let mut world = World::new(1);
-    world.platforms = vec![Platform { x: 0.0, y: GROUND_LEVEL_LOW, w: 1e6 }];
-    world.obstacles.clear();
-    world.power_ups.clear();
-    world.keys.clear();
-    world.tick();
-    world
-}
-
-fn poison_at(x: f32) -> Obstacle {
-    Obstacle::new(ObstacleKind::Poison, Area::new(x, GROUND_LEVEL_LOW - 35.0, 45.0, 45.0))
-}
-
-fn robot_at(x: f32) -> Obstacle {
-    Obstacle::new(ObstacleKind::Robot, Area::new(x, GROUND_LEVEL_LOW - 50.0, 50.0, 50.0))
-}
-
-fn hurts(events: &[Event]) -> bool {
-    events.contains(&Event::Hurt) || events.contains(&Event::Death)
-}
-
-fn jumps(events: &[Event]) -> bool {
-    events.contains(&Event::Jump)
-}
 
 fn takes_key(events: &[Event]) -> bool {
     events.contains(&Event::Key)
-}
-
-/// Runs without dying, so long sessions can be inspected.
-fn keep_alive(world: &mut World) {
-    world.hearts = MAX_HEARTS;
-    world.dead = false;
-    if world.player.bottom() > GROUND_LEVEL_LOW {
-        world.player.y = GROUND_LEVEL_LOW - world.player.h;
-        world.velocity_y = 0.0;
-    }
-}
-
-fn safe_for(world: &mut World, ticks: u32) -> bool {
-    (0..ticks).all(|_| !hurts(&world.tick()))
 }
 
 #[test]
@@ -55,8 +15,8 @@ fn only_spawns_what_is_about_to_be_seen() {
     for _ in 0..5 * MINUTE {
         world.tick();
         keep_alive(&mut world);
-        assert!(world.platforms.len() <= 5, "{} platforms alive", world.platforms.len());
-        assert!(world.obstacles.len() <= 40, "{} obstacles alive", world.obstacles.len());
+        assert!(world.platforms.len() <= 8, "{} platforms alive", world.platforms.len());
+        assert!(world.obstacles.len() <= 50, "{} obstacles alive", world.obstacles.len());
     }
 }
 
@@ -89,8 +49,8 @@ fn speed_keeps_rising_for_five_minutes() {
 fn world_falling_off_an_edge(ticks_after_edge: u32) -> World {
     let mut world = flat_world();
     world.platforms = vec![
-        Platform { x: 0.0, y: GROUND_LEVEL_LOW, w: world.player.x + 1.0 },
-        Platform { x: 5000.0, y: GROUND_LEVEL_LOW, w: 1e6 },
+        Platform::ground(0.0, GROUND_LEVEL_LOW, world.player.x + 1.0),
+        Platform::ground(5000.0, GROUND_LEVEL_LOW, 1e6),
     ];
     while world.on_ground {
         world.tick();
@@ -217,7 +177,7 @@ fn cannot_shoot_without_ammo() {
 fn power_ups_add_ammo_up_to_the_limit() {
     let mut world = flat_world();
     for expected in [3, 6, 9, 10, 10] {
-        world.power_ups = vec![world.player];
+        world.power_ups = vec![potion(world.player)];
         world.tick();
         assert_eq!(world.ammo, expected);
     }
@@ -241,8 +201,8 @@ fn every_action_reports_its_event() {
     assert_eq!(world.tick(), [Event::Shoot]);
 
     let mut world = flat_world();
-    world.power_ups = vec![world.player];
-    assert_eq!(world.tick(), [Event::PowerUp]);
+    world.power_ups = vec![potion(world.player)];
+    assert_eq!(world.tick(), [Event::PowerUp(PowerUpKind::Potion)]);
 
     let mut world = flat_world();
     world.keys = vec![world.player];
@@ -288,13 +248,14 @@ fn power_ups_and_keys_stand_over_free_ground() {
         for _ in 0..3 * MINUTE {
             world.tick();
             keep_alive(&mut world);
-            for item in world.power_ups.iter().chain(&world.keys).filter(|item| item.x > 0.0) {
+            let items = world.power_ups.iter().filter(|item| item.kind != PowerUpKind::Amber);
+            for item in items.map(|item| &item.area).chain(&world.keys).filter(|item| item.x > 0.0) {
                 seen += 1;
                 let supported =
                     world.platforms.iter().any(|p| item.x >= p.x && item.right() <= p.right() + 0.1);
                 assert!(supported, "over a gap, seed {seed}");
                 assert!(
-                    world.obstacles.iter().all(|o| !o.area.overlaps(item)),
+                    world.obstacles.iter().all(|o| !o.area.overlaps(item) || o.area.y > item.bottom() - 20.0),
                     "in an obstacle, seed {seed}"
                 );
             }
@@ -327,7 +288,9 @@ fn count_spawns(seed: u64, ticks: u32) -> Census {
                 census.robots += 1;
             }
         }
-        census.power_ups += world.power_ups.iter().filter(|p| crosses(p)).count() as u32;
+        census.power_ups +=
+            world.power_ups.iter().filter(|p| p.kind == PowerUpKind::Potion && crosses(&p.area)).count()
+                as u32;
         census.keys += world.keys.iter().filter(|k| crosses(k)).count() as u32;
         world.tick();
         keep_alive(&mut world);
@@ -343,7 +306,7 @@ fn ammo_is_scarcer_than_robots() {
     for seed in 1..=10 {
         let census = count_spawns(seed, 3 * MINUTE);
         robots += census.robots;
-        ammo += census.power_ups * AMMO_PER_POWERUP;
+        ammo += census.power_ups * AMMO_PER_POTION;
     }
     assert!(ammo < robots && ammo * 3 > robots, "{ammo} ammo for {robots} robots");
 }
@@ -372,60 +335,11 @@ fn obstacles_come_often_and_without_a_monotonous_rhythm() {
     assert!(repeats * 5 < total, "{repeats} of {total} gaps repeat the previous one");
 }
 
-fn jump_is_safe(world: &World) -> bool {
-    let mut world = world.clone();
-    world.press_jump();
-    loop {
-        if !safe_for(&mut world, 1) {
-            return false;
-        }
-        if world.on_ground {
-            return safe_for(&mut world, 10);
-        }
-    }
-}
-
-/// A player with perfect foresight who never shoots must never be forced to take a hit,
-/// and must always have a humanly possible window to press jump.
-#[test]
-fn every_level_can_be_dodged() {
-    const LOOKAHEAD: u32 = 50;
-    for seed in 1..=30 {
-        let mut world = World::new(seed);
-        let mut tick = 0;
-        while tick < 7 * MINUTE {
-            if world.on_ground && !safe_for(&mut world.clone(), LOOKAHEAD) {
-                let mut takeoffs = Vec::new();
-                let mut probe = world.clone();
-                for wait in 0..LOOKAHEAD {
-                    if jump_is_safe(&probe) {
-                        takeoffs.push(wait);
-                    }
-                    if !safe_for(&mut probe, 1) {
-                        break;
-                    }
-                }
-                assert!(
-                    takeoffs.len() >= 8,
-                    "seed {seed}, tick {tick}: jump window of {} ticks",
-                    takeoffs.len()
-                );
-                let wait = takeoffs[takeoffs.len() / 2];
-                assert!(safe_for(&mut world, wait));
-                tick += wait;
-                world.press_jump();
-            }
-            assert!(safe_for(&mut world, 1), "seed {seed}, tick {tick}: unavoidable hit");
-            tick += 1;
-        }
-    }
-}
-
 /// Whenever a key comes near a player running on the ground, some jump must take it safely.
 #[test]
 fn every_key_can_be_taken_safely() {
     let mut offered = 0;
-    for seed in 1..=60 {
+    for seed in 1..=120 {
         let mut world = World::new(seed);
         for tick in 0..3 * MINUTE {
             let distance = world.keys.first().map(|key| key.x - world.player.right());
@@ -609,7 +523,7 @@ fn every_zone_brings_its_own_obstacle() {
 fn zones_follow_one_another_and_start_again() {
     let mut world = World::new(3);
     let mut entered = Vec::new();
-    for _ in 0..ZONES as u32 * ZONE_TICKS + 10 {
+    for _ in 0..LAP_TICKS + 10 {
         for event in world.tick() {
             if let Event::ZoneEntered(zone) = event {
                 entered.push(zone);

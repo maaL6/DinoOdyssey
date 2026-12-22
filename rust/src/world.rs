@@ -5,6 +5,12 @@
 
 use std::ops::RangeInclusive;
 
+mod boss;
+mod level;
+
+pub use boss::{Aim, Boss};
+use level::{CRYSTAL_FALL, CRYSTAL_HANGS_AT, CRYSTAL_LANDS_BEFORE, FIRST_PLATFORM_LENGTH};
+
 pub const TICKS_PER_SECOND: u32 = 60;
 
 pub const WORLD_WIDTH: f32 = 800.0;
@@ -15,12 +21,32 @@ pub const PLATFORM_THICKNESS: f32 = 5.0;
 
 pub const JUMP_VELOCITY: f32 = -14.0;
 pub const GRAVITY: f32 = 0.5;
+pub const GLIDING_GRAVITY: f32 = 0.28;
 /// The jump slows down to this velocity when the key is released early.
 pub const SHORT_JUMP_VELOCITY: f32 = -8.0;
 /// A jump still counts this long after leaving an edge.
 pub const COYOTE_TICKS: u32 = 6;
 /// A jump pressed this long before landing still counts.
 pub const JUMP_BUFFER_TICKS: u32 = 6;
+
+pub const STANDING_HEIGHT: f32 = 50.0;
+pub const SLIDING_HEIGHT: f32 = 26.0;
+/// Even a very short press slides for this long.
+pub const SHORTEST_SLIDE_TICKS: u32 = 20;
+/// Pressing down in the air falls at least this fast.
+pub const DIVE_VELOCITY: f32 = 14.0;
+
+pub const MUSHROOM_WIDTH: f32 = 54.0;
+pub const MUSHROOM_HEIGHT: f32 = 30.0;
+/// A mushroom throws the player higher than a jump.
+pub const BOUNCE_VELOCITY: f32 = -15.5;
+/// Cracked ice holds the player for this long.
+pub const ICE_HOLDS_TICKS: u32 = 24;
+/// In hot air, the player rises while the jump key is held, and sinks slowly otherwise.
+pub const RISING_VELOCITY: f32 = -5.0;
+pub const SINKING_VELOCITY: f32 = 2.2;
+const HOT_AIR_PUSH: f32 = 0.6;
+const CEILING: f32 = 20.0;
 
 pub const START_SPEED: f32 = 5.0;
 /// The speed rises quickly up to this one, then slowly up to `MAX_SPEED`.
@@ -32,12 +58,25 @@ pub const TICKS_TO_MAX_SPEED: u32 = 300 * TICKS_PER_SECOND;
 /// The zones follow one another, then start again.
 pub const ZONES: usize = 4;
 pub const ZONE_TICKS: u32 = 75 * TICKS_PER_SECOND;
+/// The Warden waits at the end of the last zone.
+pub const BOSS_TICKS: u32 = 40 * TICKS_PER_SECOND;
+pub const LAP_TICKS: u32 = ZONES as u32 * ZONE_TICKS + BOSS_TICKS;
+
+pub const FIRST_BOSS_HEALTH: u32 = 12;
+pub const BOSS_HEALTH_PER_LAP: u32 = 4;
+pub const BOSS_HIT_POINTS: u32 = 20;
+pub const BOSS_HIT_ENERGY: u32 = 8;
+pub const BOSS_POINTS: u32 = 1000;
+pub const ROAR_DAMAGE: u32 = 4;
+/// Added to the speed of the ground.
+pub const PLASMA_SPEED: f32 = 2.0;
+const REWARD_AMBERS: u32 = 30;
 
 pub const MAX_HEARTS: u32 = 3;
 pub const INVINCIBLE_TICKS: u32 = 90;
 
 pub const MAX_AMMO: u32 = 10;
-pub const AMMO_PER_POWERUP: u32 = 3;
+pub const AMMO_PER_POTION: u32 = 3;
 pub const BULLET_SPEED: f32 = 5.0;
 pub const BULLET_RANGE: f32 = 200.0;
 
@@ -51,6 +90,24 @@ pub const NEAR_MISS_DISTANCE: f32 = 20.0;
 pub const COMBO_TICKS: u32 = 4 * TICKS_PER_SECOND;
 pub const MAX_COMBO: u32 = 5;
 pub const KEY_POINTS: u32 = 100;
+pub const AMBER_POINTS: u32 = 5;
+/// A heart gives points to a player who is not missing any.
+pub const HEART_POINTS: u32 = 50;
+
+/// How much energy a roar takes, and what gives some.
+pub const ROAR_ENERGY: u32 = 100;
+pub const NEAR_MISS_ENERGY: u32 = 12;
+pub const MACHINE_ENERGY: u32 = 20;
+pub const KEY_ENERGY: u32 = 20;
+pub const AMBER_ENERGY: u32 = 2;
+/// For each obstacle that is not a machine.
+pub const ROAR_POINTS: u32 = 10;
+
+/// A clock slows everything down, for this many ticks of the world.
+pub const SLOW_TICKS: u32 = 3 * TICKS_PER_SECOND;
+pub const SLOW_TIME_SCALE: f32 = 0.6;
+/// How far `Power::Magnet` takes power-ups from.
+pub const MAGNET_REACH: f32 = 70.0;
 
 /// Too tall for a short jump.
 pub const PLANT_WIDTH: f32 = 44.0;
@@ -89,14 +146,38 @@ impl Area {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlatformKind {
+    Ground,
+    /// The way above, in a fork: one can jump up through it.
+    Upper,
+    /// Breaks under the player.
+    Ice,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Platform {
+    pub kind: PlatformKind,
     pub x: f32,
     pub y: f32,
     pub w: f32,
+    /// How long ago the player stepped on this ice, or 0.
+    pub cracking: u32,
 }
 
 impl Platform {
+    pub fn ground(x: f32, y: f32, w: f32) -> Self {
+        Self { kind: PlatformKind::Ground, x, y, w, cracking: 0 }
+    }
+
+    pub fn is_broken(&self) -> bool {
+        self.cracking > ICE_HOLDS_TICKS
+    }
+
+    pub fn area(&self) -> Area {
+        Area::new(self.x, self.y, self.w, PLATFORM_THICKNESS)
+    }
+
     pub fn right(&self) -> f32 {
         self.x + self.w
     }
@@ -112,6 +193,10 @@ pub enum ObstacleKind {
     Crystal,
     /// Reactor: a machine that flies towards the player.
     Drone,
+    /// Shot by the Warden.
+    Plasma,
+    /// Hangs from above, down to the head of a player who does not slide.
+    Wire,
 }
 
 impl ObstacleKind {
@@ -140,6 +225,41 @@ impl Obstacle {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PowerUpKind {
+    /// Gives a few shots.
+    Potion,
+    /// Takes the next hit.
+    Shield,
+    /// Slows everything down for a while.
+    Clock,
+    /// Gives a lost heart back.
+    Heart,
+    /// Small, and found in rows: a few points and a little energy.
+    Amber,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PowerUp {
+    pub kind: PowerUpKind,
+    pub area: Area,
+}
+
+/// What a skin can do that the others cannot.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Power {
+    #[default]
+    None,
+    /// Starts with half of the energy of a roar.
+    LoudVoice,
+    /// One more shot per potion.
+    ExtraShot,
+    /// Falls slowly while the jump key is held.
+    Glide,
+    /// Takes power-ups from a distance.
+    Magnet,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bullet {
     pub area: Area,
@@ -151,12 +271,16 @@ pub struct Bullet {
 pub enum Event {
     Jump,
     Land,
+    Slide,
     Shoot,
-    PowerUp,
+    Roar,
+    PowerUp(PowerUpKind),
     Key,
     Hurt,
+    /// A shield took the hit.
+    ShieldBroken,
     Death,
-    /// A machine was shot.
+    /// A machine was shot, or anything was swept away by a roar.
     Destroyed {
         area: Area,
         points: u32,
@@ -166,97 +290,25 @@ pub enum Event {
         area: Area,
         points: u32,
     },
+    /// A mushroom threw the player into the air.
+    Bounce,
+    /// The player rises in hot air.
+    Ride,
+    IceCracked(Area),
+    IceBroken(Area),
     /// A crystal hit the ground.
     CrystalLanded(Area),
+    BossArrived,
+    BossShot(Aim),
+    BossHit(Area),
+    BossDefeated(Area),
+    BossLeft,
     ZoneEntered(usize),
 }
 
-/// How far past the right edge the ground is prepared.
-const SPAWN_AHEAD: f32 = 400.0;
-const FIRST_PLATFORM_LENGTH: f32 = 1500.0;
-
-// The distances below are in ticks, i.e. multiplied by the current speed, so that a jump
-// covers the same share of a gap however fast the game runs.
-// A jump lasts 56 ticks on flat ground, 47 when landing one level up, 62 one level down.
-const GAP_UP: RangeInclusive<u32> = 32..=40;
-const GAP_DOWN: RangeInclusive<u32> = 38..=52;
-const PLATFORM_LENGTH: RangeInclusive<u32> = 360..=600;
-const CLEAR_AFTER_LANDING: f32 = 60.0;
-const CLEAR_BEFORE_EDGE: f32 = 80.0;
-const SPACING_EASY: f32 = 95.0;
-const SPACING_HARD: f32 = 72.0;
-const SPACING_SPREAD: u32 = 50;
-const HIGH_ROBOT_TO_POISON: f32 = 36.0;
-/// Room to jump for a key, land, and jump again.
-const SPACING_WITH_KEY: u32 = 96;
-
-/// The other patterns of a zone are those of the city.
-const ZONE_PATTERN_PROBABILITY: f32 = 0.45;
-
-const POWERUP_PROBABILITY: f32 = 0.5;
-const KEY_PROBABILITY: f32 = 0.4;
-
-const POISON_SIZE: f32 = 45.0;
-const POISON_HEIGHT: f32 = 35.0;
-const POISON_STEP: f32 = 50.0;
-const ROBOT_SIZE: f32 = 50.0;
-const ROBOT_PAIR_STEP: f32 = 60.0;
-/// Low robots must be jumped or shot; high ones pass over a player who stays down.
-const LOW_ROBOT: RangeInclusive<u32> = 0..=30;
-const HIGH_ROBOT: RangeInclusive<u32> = 60..=99;
-const CRYSTAL_WIDTH: f32 = 45.0;
-const CRYSTAL_HEIGHT: f32 = 50.0;
-const CRYSTAL_STEP: f32 = 52.0;
-const CRYSTAL_HANGS_AT: f32 = 300.0;
-/// Pixels fallen are this much times the square of the ticks.
-const CRYSTAL_FALL: f32 = 0.25;
-/// A crystal is on the ground this long before it reaches the player.
-const CRYSTAL_LANDS_BEFORE: f32 = 45.0;
-const POISON_TO_PLANT: f32 = 50.0;
-const POWERUP_SIZE: f32 = 50.0;
-const POWERUP_HEIGHT: f32 = 36.0;
-const KEY_SIZE: f32 = 50.0;
-/// Level with the top of a jump, so that a key cannot be overshot.
-const KEY_HEIGHT: f32 = 200.0;
 const BULLET_SIZE: f32 = 50.0;
 
 const MAX_FRAME_SECONDS: f64 = 0.25;
-
-/// Groups of obstacles cleared with a single jump.
-#[derive(Clone, Copy)]
-enum Pattern {
-    Poison,
-    LowRobot,
-    HighRobot,
-    TwoPoisons,
-    HighRobotThenPoison,
-    TwoLowRobots,
-    ThreePoisons,
-    Plant,
-    PoisonThenPlant,
-    Crystal,
-    TwoCrystals,
-    LowDrone,
-    HighDrone,
-}
-
-/// The patterns added by each zone after the city.
-const ZONE_PATTERNS: [[Pattern; 2]; ZONES - 1] = [
-    [Pattern::Plant, Pattern::PoisonThenPlant],
-    [Pattern::Crystal, Pattern::TwoCrystals],
-    [Pattern::LowDrone, Pattern::HighDrone],
-];
-
-/// Each pattern with the difficulty from which it can appear, in increasing order.
-const PATTERNS: [(f32, Pattern); 7] = [
-    (0.0, Pattern::Poison),
-    (0.0, Pattern::LowRobot),
-    (0.0, Pattern::HighRobot),
-    (0.1, Pattern::TwoPoisons),
-    (0.25, Pattern::HighRobotThenPoison),
-    (0.4, Pattern::TwoLowRobots),
-    (0.6, Pattern::ThreePoisons),
-];
 
 /// SplitMix64: small, fast, and gives the same levels for the same seed on every platform.
 #[derive(Clone, Debug)]
@@ -300,19 +352,29 @@ enum KeySupply {
 pub struct World {
     pub platforms: Vec<Platform>,
     pub obstacles: Vec<Obstacle>,
-    pub power_ups: Vec<Area>,
+    pub power_ups: Vec<PowerUp>,
+    pub mushrooms: Vec<Area>,
+    /// Hot air over gaps too wide for a jump.
+    pub updrafts: Vec<Area>,
     /// Story keys, only reachable with a jump.
     pub keys: Vec<Area>,
     pub bullets: Vec<Bullet>,
 
     pub player: Area,
     /// Where the player was one tick ago, to draw positions in between.
-    pub previous_player_y: f32,
+    pub previous_feet: f32,
     pub velocity_y: f32,
     pub on_ground: bool,
     pub dead: bool,
     pub hearts: u32,
     pub ammo: u32,
+    pub sliding: bool,
+    pub shield: bool,
+    /// How long time will still be slow.
+    pub slow_ticks: u32,
+    /// Up to `ROAR_ENERGY`.
+    pub energy: u32,
+    pub power: Power,
     pub invincible_ticks: u32,
 
     /// Pixels per tick, shared by everything standing on the ground.
@@ -327,6 +389,10 @@ pub struct World {
     pub near_misses: u32,
     pub machines_destroyed: u32,
 
+    pub boss: Option<Boss>,
+    pub bosses_defeated: u32,
+
+    seed: u64,
     rng: Rng,
     key_supply: KeySupply,
     ticks: u32,
@@ -334,6 +400,14 @@ pub struct World {
     ticks_since_ground: u32,
     jump_buffer: u32,
     shoot_pressed: bool,
+    roar_pressed: bool,
+    down_pressed: bool,
+    down_held: bool,
+    /// How long the player slides on after a short press.
+    slide_ticks: u32,
+    /// Thrown by a mushroom: letting go of the jump key does not matter.
+    bouncing: bool,
+    riding: bool,
 }
 
 /// Turns variable frame times into a whole number of world ticks.
@@ -345,20 +419,27 @@ pub struct FixedStep {
 
 impl World {
     pub fn new(seed: u64) -> Self {
-        let player = Area::new(158.0, GROUND_LEVEL_LOW - 50.0, 35.0, 50.0);
+        let player = Area::new(158.0, GROUND_LEVEL_LOW - STANDING_HEIGHT, 35.0, STANDING_HEIGHT);
         Self {
-            platforms: vec![Platform { x: 0.0, y: GROUND_LEVEL_LOW, w: FIRST_PLATFORM_LENGTH }],
+            platforms: vec![Platform::ground(0.0, GROUND_LEVEL_LOW, FIRST_PLATFORM_LENGTH)],
+            mushrooms: Vec::new(),
+            updrafts: Vec::new(),
             obstacles: Vec::new(),
             power_ups: Vec::new(),
             keys: Vec::new(),
             bullets: Vec::new(),
             player,
-            previous_player_y: player.y,
+            previous_feet: player.bottom(),
             velocity_y: 0.0,
             on_ground: true,
             dead: false,
             hearts: MAX_HEARTS,
             ammo: 0,
+            sliding: false,
+            shield: false,
+            slow_ticks: 0,
+            energy: 0,
+            power: Power::None,
             invincible_ticks: 0,
             speed: START_SPEED,
             distance: 0.0,
@@ -368,6 +449,9 @@ impl World {
             best_combo: 0,
             near_misses: 0,
             machines_destroyed: 0,
+            boss: None,
+            bosses_defeated: 0,
+            seed,
             rng: Rng(seed),
             key_supply: KeySupply::Endless,
             ticks: 0,
@@ -375,6 +459,12 @@ impl World {
             ticks_since_ground: 0,
             jump_buffer: 0,
             shoot_pressed: false,
+            roar_pressed: false,
+            down_pressed: false,
+            down_held: false,
+            slide_ticks: 0,
+            bouncing: false,
+            riding: false,
         }
     }
 
@@ -383,13 +473,43 @@ impl World {
         Self { key_supply: KeySupply::OneFrom(from), ..Self::new(seed) }
     }
 
+    pub fn with_power(self, power: Power) -> Self {
+        let energy = if power == Power::LoudVoice { ROAR_ENERGY / 2 } else { 0 };
+        Self { power, energy, ..self }
+    }
+
+    /// Whether hot air carries the player.
+    pub fn is_in_hot_air(&self) -> bool {
+        let middle = self.player.x + self.player.w / 2.0;
+        self.updrafts.iter().any(|area| area.x <= middle && middle <= area.right())
+    }
+
+    /// How fast time goes.
+    pub fn time_scale(&self) -> f32 {
+        if self.slow_ticks > 0 {
+            SLOW_TIME_SCALE
+        } else {
+            1.0
+        }
+    }
+
     pub fn ticks(&self) -> u32 {
         self.ticks
     }
 
     /// The zone the player is in, from 0 to `ZONES - 1`.
     pub fn zone(&self) -> usize {
-        (self.ticks / ZONE_TICKS) as usize % ZONES
+        ((self.ticks % LAP_TICKS / ZONE_TICKS) as usize).min(ZONES - 1)
+    }
+
+    /// How many zones were entered since the first one, over all laps.
+    pub fn zones_entered(&self) -> u32 {
+        self.ticks / LAP_TICKS * ZONES as u32 + self.zone() as u32
+    }
+
+    /// How long the player has been in this zone.
+    pub fn ticks_in_zone(&self) -> u32 {
+        self.ticks % LAP_TICKS - self.zone() as u32 * ZONE_TICKS
     }
 
     pub fn score(&self) -> u32 {
@@ -418,6 +538,21 @@ impl World {
         self.jump_held = false;
     }
 
+    /// Slides on the ground, and falls faster in the air.
+    pub fn press_down(&mut self) {
+        self.down_pressed = true;
+        self.down_held = true;
+    }
+
+    pub fn release_down(&mut self) {
+        self.down_held = false;
+    }
+
+    /// Sweeps away everything on the screen, once there is enough energy.
+    pub fn press_roar(&mut self) {
+        self.roar_pressed = true;
+    }
+
     pub fn press_shoot(&mut self) {
         self.shoot_pressed = true;
     }
@@ -431,21 +566,27 @@ impl World {
         self.ticks += 1;
         self.points += f64::from(self.speed / START_SPEED) / f64::from(TICKS_PER_POINT);
         self.invincible_ticks = self.invincible_ticks.saturating_sub(1);
+        self.slow_ticks = self.slow_ticks.saturating_sub(1);
 
         self.combo_ticks = self.combo_ticks.saturating_sub(1);
         if self.combo_ticks == 0 {
             self.combo = 0;
         }
-        if self.ticks.is_multiple_of(ZONE_TICKS) {
+        if self.ticks_in_zone() == 0 {
             events.push(Event::ZoneEntered(self.zone()));
         }
 
         self.scroll();
+        self.break_ice(&mut events);
         self.drop_crystals(&mut events);
+        self.update_boss(&mut events);
         self.start_jump(&mut events);
+        self.slide_or_dive(&mut events);
         self.move_player(&mut events);
+        self.roar(&mut events);
         self.shoot(&mut events);
         self.hit_machines(&mut events);
+        self.shoot_boss(&mut events);
         self.hit_obstacles(&mut events);
         self.reward_near_misses(&mut events);
         self.collect_power_ups(&mut events);
@@ -473,7 +614,8 @@ impl World {
         for obstacle in &mut self.obstacles {
             obstacle.area.x -= speed + obstacle.own_speed;
         }
-        for area in self.power_ups.iter_mut().chain(&mut self.keys) {
+        let areas = self.power_ups.iter_mut().map(|item| &mut item.area);
+        for area in areas.chain(&mut self.keys).chain(&mut self.mushrooms).chain(&mut self.updrafts) {
             area.x -= speed;
         }
         for bullet in &mut self.bullets {
@@ -483,16 +625,14 @@ impl World {
 
         self.platforms.retain(|platform| platform.right() >= 0.0);
         self.obstacles.retain(|obstacle| obstacle.area.right() >= 0.0);
-        self.power_ups.retain(|area| area.right() >= 0.0);
-        self.keys.retain(|area| area.right() >= 0.0);
-        self.bullets.retain(|bullet| bullet.travelled <= BULLET_RANGE);
-
-        while let Some(&last) = self.platforms.last() {
-            if last.right() >= WORLD_WIDTH + SPAWN_AHEAD {
-                break;
-            }
-            self.spawn_platform_after(last);
+        self.power_ups.retain(|item| item.area.right() >= 0.0);
+        for areas in [&mut self.keys, &mut self.mushrooms, &mut self.updrafts] {
+            areas.retain(|area| area.right() >= 0.0);
         }
+        let range = if self.boss.is_some() { WORLD_WIDTH } else { BULLET_RANGE };
+        self.bullets.retain(|bullet| bullet.travelled <= range);
+
+        self.prepare_ground();
     }
 
     /// Crystals hang in the air, and fall just in time to be seen before they must be dodged.
@@ -522,25 +662,91 @@ impl World {
         self.velocity_y = JUMP_VELOCITY;
         self.ticks_since_ground = COYOTE_TICKS + 1;
         self.jump_buffer = 0;
+        self.slide_ticks = 0;
+        self.stand_up();
         events.push(Event::Jump);
     }
 
+    fn slide_or_dive(&mut self, events: &mut Vec<Event>) {
+        let pressed = std::mem::take(&mut self.down_pressed);
+        self.slide_ticks = self.slide_ticks.saturating_sub(1);
+
+        // A jump has just started when the velocity is not zero.
+        if !self.on_ground || self.velocity_y != 0.0 {
+            if pressed {
+                self.velocity_y = self.velocity_y.max(DIVE_VELOCITY);
+            }
+            self.stand_up();
+            return;
+        }
+        if pressed {
+            self.slide_ticks = SHORTEST_SLIDE_TICKS;
+        }
+        if self.down_held || self.slide_ticks > 0 {
+            if !self.sliding {
+                self.sliding = true;
+                self.set_height(SLIDING_HEIGHT);
+                events.push(Event::Slide);
+            }
+        } else if self.sliding && self.has_room_to_stand() {
+            self.stand_up();
+        }
+    }
+
+    fn stand_up(&mut self) {
+        self.sliding = false;
+        self.set_height(STANDING_HEIGHT);
+    }
+
+    /// The feet stay where they are.
+    fn set_height(&mut self, height: f32) {
+        self.player.y = self.player.bottom() - height;
+        self.player.h = height;
+    }
+
+    fn has_room_to_stand(&self) -> bool {
+        let standing = Area { y: self.player.bottom() - STANDING_HEIGHT, h: STANDING_HEIGHT, ..self.player };
+        // The obstacles will have moved once the player is up.
+        let next = |area: Area, speed: f32| Area { x: area.x - speed, ..area };
+        self.obstacles.iter().all(|o| {
+            !o.area.overlaps(&standing) && !next(o.area, self.speed + o.own_speed).overlaps(&standing)
+        })
+    }
+
     fn move_player(&mut self, events: &mut Vec<Event>) {
-        if !self.jump_held {
+        self.bouncing &= self.velocity_y < 0.0;
+        if !self.jump_held && !self.bouncing {
             self.velocity_y = self.velocity_y.max(SHORT_JUMP_VELOCITY);
         }
-        self.previous_player_y = self.player.y;
-        self.player.y += self.velocity_y + GRAVITY / 2.0;
-        self.velocity_y += GRAVITY;
+        if self.velocity_y >= 0.0 && self.mushrooms.iter().any(|area| area.overlaps(&self.player)) {
+            self.velocity_y = BOUNCE_VELOCITY;
+            self.bouncing = true;
+            self.slide_ticks = 0;
+            self.stand_up();
+            events.push(Event::Bounce);
+        }
+        self.float_in_hot_air(events);
+        self.previous_feet = self.player.bottom();
+        let gliding = self.power == Power::Glide && self.jump_held && self.velocity_y > 0.0;
+        let gravity = if gliding { GLIDING_GRAVITY } else { GRAVITY };
+        self.player.y += self.velocity_y + gravity / 2.0;
+        self.velocity_y += gravity;
 
         self.on_ground = false;
         if self.velocity_y >= 0.0 {
-            for platform in &self.platforms {
-                let surface = Area::new(platform.x, platform.y, platform.w, PLATFORM_THICKNESS);
-                if self.player.overlaps(&surface) {
-                    self.player.y = platform.y - self.player.h;
-                    self.velocity_y = 0.0;
-                    self.on_ground = true;
+            for platform in self.platforms.iter_mut().filter(|platform| !platform.is_broken()) {
+                // Catching the edge of the ground is enough, but not that of the way above.
+                let out_of_reach =
+                    platform.kind == PlatformKind::Upper && self.previous_feet > platform.y + 1.0;
+                if out_of_reach || !self.player.overlaps(&platform.area()) {
+                    continue;
+                }
+                self.player.y = platform.y - self.player.h;
+                self.velocity_y = 0.0;
+                self.on_ground = true;
+                if platform.kind == PlatformKind::Ice && platform.cracking == 0 {
+                    platform.cracking = 1;
+                    events.push(Event::IceCracked(platform.area()));
                 }
             }
         }
@@ -548,6 +754,60 @@ impl World {
             events.push(Event::Land);
         }
         self.ticks_since_ground = if self.on_ground { 0 } else { self.ticks_since_ground + 1 };
+    }
+
+    fn float_in_hot_air(&mut self, events: &mut Vec<Event>) {
+        let rising = self.is_in_hot_air() && self.jump_held;
+        if rising && !self.riding {
+            events.push(Event::Ride);
+        }
+        self.riding = rising;
+        if !self.is_in_hot_air() {
+            return;
+        }
+        let target = if rising { RISING_VELOCITY } else { SINKING_VELOCITY };
+        // Also makes up for the gravity, which is added later.
+        self.velocity_y += (target - self.velocity_y).clamp(-HOT_AIR_PUSH, HOT_AIR_PUSH) - GRAVITY;
+        if self.player.y <= CEILING {
+            self.velocity_y = self.velocity_y.max(0.0);
+        }
+    }
+
+    /// Ice breaks a moment after the first step on it.
+    fn break_ice(&mut self, events: &mut Vec<Event>) {
+        for ice in self.platforms.iter_mut().filter(|platform| platform.cracking > 0) {
+            let was_whole = !ice.is_broken();
+            ice.cracking += 1;
+            if was_whole && ice.is_broken() {
+                events.push(Event::IceBroken(ice.area()));
+            }
+        }
+    }
+
+    fn roar(&mut self, events: &mut Vec<Event>) {
+        let pressed = std::mem::take(&mut self.roar_pressed);
+        if !pressed || self.energy < ROAR_ENERGY {
+            return;
+        }
+        self.energy = 0;
+        events.push(Event::Roar);
+        let mut swept = Vec::new();
+        self.obstacles.retain(|obstacle| {
+            let on_screen = obstacle.area.x <= WORLD_WIDTH;
+            swept.extend(on_screen.then_some(*obstacle));
+            !on_screen
+        });
+        for Obstacle { kind, area, .. } in swept {
+            self.machines_destroyed += u32::from(kind.is_machine());
+            let points = if kind.is_machine() { ROBOT_POINTS } else { ROAR_POINTS };
+            self.points += f64::from(points);
+            events.push(Event::Destroyed { area, points });
+        }
+        self.hurt_boss(ROAR_DAMAGE, events);
+    }
+
+    fn gain_energy(&mut self, energy: u32) {
+        self.energy = (self.energy + energy).min(ROAR_ENERGY);
     }
 
     fn shoot(&mut self, events: &mut Vec<Event>) {
@@ -573,6 +833,7 @@ impl World {
         });
         for area in destroyed {
             self.machines_destroyed += 1;
+            self.gain_energy(MACHINE_ENERGY);
             let points = self.score_success(ROBOT_POINTS);
             events.push(Event::Destroyed { area, points });
         }
@@ -611,6 +872,7 @@ impl World {
         }
         for area in missed {
             self.near_misses += 1;
+            self.gain_energy(NEAR_MISS_ENERGY);
             let points = self.score_success(NEAR_MISS_POINTS);
             events.push(Event::NearMiss { area, points });
         }
@@ -623,8 +885,12 @@ impl World {
         let hit = self.obstacles.iter().position(|o| o.area.overlaps(&self.player));
         if let Some(index) = hit {
             self.obstacles.remove(index);
-            self.hearts = self.hearts.saturating_sub(1);
             self.invincible_ticks = INVINCIBLE_TICKS;
+            if std::mem::take(&mut self.shield) {
+                events.push(Event::ShieldBroken);
+                return;
+            }
+            self.hearts = self.hearts.saturating_sub(1);
             self.combo = 0;
             self.combo_ticks = 0;
             events.push(Event::Hurt);
@@ -632,10 +898,32 @@ impl World {
     }
 
     fn collect_power_ups(&mut self, events: &mut Vec<Event>) {
-        let taken = take_touched(&mut self.power_ups, &self.player);
-        if taken > 0 {
-            self.ammo = (self.ammo + taken * AMMO_PER_POWERUP).min(MAX_AMMO);
-            events.push(Event::PowerUp);
+        let reach = if self.power == Power::Magnet { MAGNET_REACH } else { 0.0 };
+        let player = self.player;
+        let hands =
+            Area::new(player.x - reach, player.y - reach, player.w + 2.0 * reach, player.h + 2.0 * reach);
+        let mut taken = Vec::new();
+        self.power_ups.retain(|item| {
+            let touched = item.area.overlaps(&hands);
+            taken.extend(touched.then_some(item.kind));
+            !touched
+        });
+        for kind in taken {
+            match kind {
+                PowerUpKind::Potion => {
+                    let shots = AMMO_PER_POTION + u32::from(self.power == Power::ExtraShot);
+                    self.ammo = (self.ammo + shots).min(MAX_AMMO);
+                }
+                PowerUpKind::Shield => self.shield = true,
+                PowerUpKind::Clock => self.slow_ticks = SLOW_TICKS,
+                PowerUpKind::Heart if self.hearts < MAX_HEARTS => self.hearts += 1,
+                PowerUpKind::Heart => self.points += f64::from(HEART_POINTS),
+                PowerUpKind::Amber => {
+                    self.points += f64::from(AMBER_POINTS);
+                    self.gain_energy(AMBER_ENERGY);
+                }
+            }
+            events.push(Event::PowerUp(kind));
         }
     }
 
@@ -643,166 +931,13 @@ impl World {
         let taken = take_touched(&mut self.keys, &self.player);
         if taken > 0 {
             self.points += f64::from(taken * KEY_POINTS);
+            self.gain_energy(taken * KEY_ENERGY);
             if let KeySupply::OneFrom(_) = self.key_supply {
                 self.key_supply = KeySupply::Finished;
                 self.keys.clear();
             }
             events.push(Event::Key);
         }
-    }
-
-    fn spawn_platform_after(&mut self, last: Platform) {
-        let going_up = last.y == GROUND_LEVEL_LOW;
-        let gap = self.rng.range(if going_up { GAP_UP } else { GAP_DOWN }) as f32;
-        let length = self.rng.range(PLATFORM_LENGTH) as f32;
-        let platform = Platform {
-            x: last.right() + gap * self.speed,
-            y: if going_up { GROUND_LEVEL_HIGH } else { GROUND_LEVEL_LOW },
-            w: length * self.speed,
-        };
-        self.platforms.push(platform);
-        self.fill(platform);
-    }
-
-    fn fill(&mut self, platform: Platform) {
-        let min_spacing = (SPACING_EASY + (SPACING_HARD - SPACING_EASY) * self.difficulty()) as u32;
-        let end = platform.right() - CLEAR_BEFORE_EDGE * self.speed;
-        let mut x = platform.x + CLEAR_AFTER_LANDING * self.speed;
-        let mut free_spots = Vec::new();
-        let mut key_spots = Vec::new();
-
-        while x < end {
-            x = self.place_pattern(x, platform.y);
-            let spacing = self.rng.range(min_spacing..=min_spacing + SPACING_SPREAD);
-            let middle = x + spacing as f32 * self.speed / 2.0;
-            x += spacing as f32 * self.speed;
-            free_spots.push(middle - POWERUP_SIZE / 2.0);
-            // Never after the last obstacle: the jump for the key could end in the gap.
-            if spacing >= SPACING_WITH_KEY && x < end {
-                key_spots.push(middle - KEY_SIZE / 2.0);
-            }
-        }
-
-        if self.rng.chance(POWERUP_PROBABILITY) {
-            if let Some(spot) = self.rng.pick(&free_spots) {
-                let x = spot.min(platform.right() - POWERUP_SIZE);
-                self.power_ups.push(Area::new(x, platform.y - POWERUP_HEIGHT, POWERUP_SIZE, POWERUP_SIZE));
-            }
-        }
-        let with_key = match self.key_supply {
-            KeySupply::Endless => self.rng.chance(KEY_PROBABILITY),
-            KeySupply::OneFrom(tick) => self.ticks >= tick && self.keys.is_empty(),
-            KeySupply::Finished => false,
-        };
-        if with_key {
-            if let Some(x) = self.rng.pick(&key_spots) {
-                self.keys.push(Area::new(x, platform.y - KEY_HEIGHT, KEY_SIZE, KEY_SIZE));
-            }
-        }
-    }
-
-    /// Adds a random group of obstacles and returns its right edge.
-    fn place_pattern(&mut self, x: f32, ground: f32) -> f32 {
-        let pattern = self.pick_pattern(x);
-        match pattern {
-            Pattern::Poison => self.place_poison(x, ground),
-            Pattern::LowRobot => self.place_robot(x, ground, LOW_ROBOT),
-            Pattern::HighRobot => self.place_robot(x, ground, HIGH_ROBOT),
-            Pattern::TwoPoisons => {
-                self.place_poison(x, ground);
-                self.place_poison(x + POISON_STEP, ground)
-            }
-            Pattern::HighRobotThenPoison => {
-                let right = self.place_robot(x, ground, HIGH_ROBOT);
-                self.place_poison(right + HIGH_ROBOT_TO_POISON * self.speed, ground)
-            }
-            Pattern::TwoLowRobots => {
-                self.place_robot(x, ground, LOW_ROBOT);
-                self.place_robot(x + ROBOT_PAIR_STEP, ground, LOW_ROBOT)
-            }
-            Pattern::ThreePoisons => {
-                self.place_poison(x, ground);
-                self.place_poison(x + POISON_STEP, ground);
-                self.place_poison(x + 2.0 * POISON_STEP, ground)
-            }
-            Pattern::Plant => self.place_plant(x, ground),
-            Pattern::PoisonThenPlant => {
-                self.place_poison(x, ground);
-                self.place_plant(x + POISON_TO_PLANT, ground)
-            }
-            Pattern::Crystal => self.place_crystal(x, ground),
-            Pattern::TwoCrystals => {
-                self.place_crystal(x, ground);
-                self.place_crystal(x + CRYSTAL_STEP, ground)
-            }
-            Pattern::LowDrone => self.place_drone(x, ground, LOW_ROBOT),
-            Pattern::HighDrone => self.place_drone(x, ground, HIGH_ROBOT),
-        }
-    }
-
-    fn pick_pattern(&mut self, x: f32) -> Pattern {
-        let arrival = self.ticks + self.ticks_to_player(x) as u32;
-        // From the second lap on, the obstacles of all zones are mixed.
-        let zones = if arrival >= ZONES as u32 * ZONE_TICKS {
-            &ZONE_PATTERNS[..]
-        } else {
-            let zone = (arrival / ZONE_TICKS) as usize;
-            &ZONE_PATTERNS[zone.saturating_sub(1)..zone]
-        };
-        if self.rng.chance(ZONE_PATTERN_PROBABILITY) {
-            if let Some(pattern) = self.rng.pick(zones).and_then(|patterns| self.rng.pick(&patterns)) {
-                return pattern;
-            }
-        }
-
-        let difficulty = self.difficulty();
-        let unlocked = PATTERNS.iter().filter(|(from, _)| difficulty >= *from).count();
-        PATTERNS[self.rng.range(0..=unlocked as u32 - 1) as usize].1
-    }
-
-    fn ticks_to_player(&self, x: f32) -> f32 {
-        let distance = x - self.player.right();
-        // The game speeds up on the way: what matters is the average speed.
-        let arrival = self.ticks + (distance / self.speed) as u32;
-        let average = (self.speed + self.speed.max(speed_after(arrival))) / 2.0;
-        distance / average
-    }
-
-    fn place_plant(&mut self, x: f32, ground: f32) -> f32 {
-        let area = Area::new(x, ground - PLANT_HEIGHT, PLANT_WIDTH, PLANT_HEIGHT);
-        self.obstacles.push(Obstacle::new(ObstacleKind::Plant, area));
-        area.right()
-    }
-
-    fn place_crystal(&mut self, x: f32, ground: f32) -> f32 {
-        let area = Area::new(x, ground - CRYSTAL_HEIGHT, CRYSTAL_WIDTH, CRYSTAL_HEIGHT);
-        self.obstacles.push(Obstacle::new(ObstacleKind::Crystal, area));
-        area.right()
-    }
-
-    /// A drone starts further away, to be at its place in the pattern when it meets the player.
-    fn place_drone(&mut self, x: f32, ground: f32, altitude: RangeInclusive<u32>) -> f32 {
-        let right = self.place_robot(x, ground, altitude);
-        let lead = DRONE_SPEED * self.ticks_to_player(x);
-        if let Some(drone) = self.obstacles.last_mut() {
-            drone.kind = ObstacleKind::Drone;
-            drone.own_speed = DRONE_SPEED;
-            drone.area.x += lead;
-        }
-        right
-    }
-
-    fn place_poison(&mut self, x: f32, ground: f32) -> f32 {
-        let area = Area::new(x, ground - POISON_HEIGHT, POISON_SIZE, POISON_SIZE);
-        self.obstacles.push(Obstacle::new(ObstacleKind::Poison, area));
-        area.right()
-    }
-
-    fn place_robot(&mut self, x: f32, ground: f32, altitude: RangeInclusive<u32>) -> f32 {
-        let altitude = self.rng.range(altitude) as f32;
-        let area = Area::new(x, ground - ROBOT_SIZE - altitude, ROBOT_SIZE, ROBOT_SIZE);
-        self.obstacles.push(Obstacle::new(ObstacleKind::Robot, area));
-        area.right()
     }
 }
 

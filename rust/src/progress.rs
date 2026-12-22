@@ -1,9 +1,11 @@
 //! What the player keeps from one run to the next.
 
 use crate::story::STORY;
-use crate::world::{World, TICKS_PER_SECOND, ZONE_TICKS};
+use crate::world::{Power, World, TICKS_PER_SECOND};
 
 pub const SKINS: usize = 4;
+/// Not used in the daily level, which is the same for everybody.
+pub const SKIN_POWERS: [Power; SKINS] = [Power::LoudVoice, Power::ExtraShot, Power::Glide, Power::Magnet];
 pub const MACHINES_FOR_SKIN: u32 = 25;
 /// The Frozen Vault.
 pub const ZONE_FOR_SKIN: u32 = 2;
@@ -120,11 +122,12 @@ impl Progress {
 
     /// The world of a normal run: it offers the next memory, a little later each time.
     pub fn new_run(&self, seed: u64) -> World {
-        if self.story_complete() {
+        let world = if self.story_complete() {
             World::new(seed)
         } else {
             World::with_memory_key(seed, (15 + 20 * self.memories) * TICKS_PER_SECOND)
-        }
+        };
+        world.with_power(SKIN_POWERS[self.skin as usize % SKINS])
     }
 
     /// Recovers the next memory and returns its index, or `None` when there are none left.
@@ -147,7 +150,7 @@ impl Progress {
         }
 
         self.machines = self.machines.saturating_add(world.machines_destroyed);
-        self.furthest_zone = self.furthest_zone.max(world.ticks() / ZONE_TICKS);
+        self.furthest_zone = self.furthest_zone.max(world.zones_entered());
 
         let is_new = |skin: &usize| self.is_unlocked(*skin) && self.announced_skins & (1 << skin) == 0;
         Outcome { new_record, unlocked_skins: (0..SKINS).filter(is_new).collect() }
